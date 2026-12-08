@@ -8,7 +8,20 @@
     setItemsCategory,
     addTagToItems,
     removeTagFromItems,
+    adjustItemQty,
+    addItemLot,
+    removeItemLot,
   } from '../../core/ops/items';
+  import {
+    daysUntilExpiry,
+    formatExpiryLabel,
+    getEffectiveWarnDays,
+    getExpiryStatus,
+    getTotalQty,
+    isStockLow,
+    isValidExpiryDate,
+    sortLots,
+  } from '../../core/stock';
   import { removeNotice } from '../../core/ops/notices';
   import {
     planRemoveStorage,
@@ -44,10 +57,19 @@
 
   let isAddingSummary = $state(false);
   let isAddingQty = $state(false);
+  let isAddingLot = $state(false);
+  let dateGranularity = $state<'month' | 'day'>('month');
+  let newExpiryInput = $state('');
+  let newLotQtyInput = $state('1');
 
   let showPlacePicker = $state(false);
   let showCategoryPicker = $state(false);
   let showTagPicker = $state(false);
+
+  $effect(() => {
+    const _currentId = id;
+    isAddingLot = false;
+  });
 
   $effect(() => {
     if (item) {
@@ -56,6 +78,154 @@
       qtyInput = item.qty !== undefined ? String(item.qty) : '';
     }
   });
+
+  const isConsumable = $derived(Boolean(item?.stock?.managed));
+  const isExpiryManaged = $derived(
+    Boolean(item && ((item.lots && item.lots.length > 0) || isAddingLot)),
+  );
+  const totalQty = $derived(item ? getTotalQty(item) : null);
+  const expiryStatus = $derived(
+    item ? getExpiryStatus(item, $app.defaultWarnDays) : 'none',
+  );
+  const lowStock = $derived(item ? isStockLow(item) : false);
+  const sortedLots = $derived(item?.lots ? sortLots(item.lots) : []);
+  const effectiveWarnDays = $derived(
+    item ? getEffectiveWarnDays(item, $app.defaultWarnDays) : $app.defaultWarnDays,
+  );
+
+  function openAddLot(): void {
+    isAddingLot = true;
+    const d = new Date();
+    d.setMonth(d.getMonth() + 6);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    newExpiryInput = dateGranularity === 'month' ? `${y}-${m}` : `${y}-${m}-${day}`;
+    newLotQtyInput = isConsumable ? '1' : '';
+  }
+
+  function switchGranularity(next: 'month' | 'day'): void {
+    if (dateGranularity === next) return;
+    dateGranularity = next;
+    if (next === 'month' && newExpiryInput.length >= 7) {
+      newExpiryInput = newExpiryInput.slice(0, 7);
+    } else if (next === 'day' && /^\d{4}-\d{2}$/.test(newExpiryInput)) {
+      newExpiryInput = `${newExpiryInput}-01`;
+    }
+  }
+
+  function commitAddLot(): void {
+    if (!item) return;
+    const trimmed = newExpiryInput.trim();
+    if (!isValidExpiryDate(trimmed)) {
+      app.showToast('error', '期限は YYYY-MM または YYYY-MM-DD 形式で入力してください');
+      return;
+    }
+    const parsedQty =
+      isConsumable && String(newLotQtyInput ?? '').trim() !== ''
+        ? Math.max(1, Math.floor(Number(newLotQtyInput) || 1))
+        : undefined;
+    app.apply((doc, ctx) =>
+      addItemLot(
+        doc,
+        id,
+        { expiresAt: trimmed, ...(parsedQty !== undefined ? { qty: parsedQty } : {}) },
+        ctx,
+      ),
+    );
+    isAddingLot = false;
+  }
+
+  function toggleExpiryManaged(enabled: boolean): void {
+    if (!item) return;
+    if (enabled) {
+      openAddLot();
+    } else {
+      isAddingLot = false;
+      const savedQty = isConsumable ? (totalQty ?? 0) : undefined;
+      app.apply((doc, ctx) =>
+        updateItem(
+          doc,
+          id,
+          {
+            lots: null,
+            warnDays: null,
+            ...(savedQty !== undefined ? { qty: savedQty } : {}),
+          },
+          ctx,
+        ),
+      );
+    }
+  }
+
+  function toggleConsumable(enabled: boolean): void {
+    if (!item) return;
+    if (enabled) {
+      const nextTarget = item.stock?.targetQty ?? Math.max(1, totalQty ?? 1);
+      const nextStock = {
+        managed: true,
+        targetQty: nextTarget,
+        ...(item.stock?.warnDays !== undefined ? { warnDays: item.stock.warnDays } : {}),
+      };
+      const hasLots = Boolean(item.lots && item.lots.length > 0);
+      const needsLotQty = hasLots && !item.lots!.some((l) => typeof l.qty === 'number');
+      app.apply((doc, ctx) =>
+        updateItem(
+          doc,
+          id,
+          {
+            stock: nextStock,
+            ...(needsLotQty ? { lots: item.lots!.map((l) => ({ ...l, qty: l.qty ?? 1 })) } : {}),
+            ...(!hasLots && typeof item.qty !== 'number' ? { qty: 1 } : {}),
+          },
+          ctx,
+        ),
+      );
+    } else {
+      app.apply((doc, ctx) => updateItem(doc, id, { stock: null }, ctx));
+    }
+  }
+
+  function updateTargetQty(value: string): void {
+    if (!item) return;
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      const nextStock = {
+        managed: true,
+        ...(item.stock?.warnDays !== undefined ? { warnDays: item.stock.warnDays } : {}),
+      };
+      app.apply((doc, ctx) => updateItem(doc, id, { stock: nextStock }, ctx));
+      return;
+    }
+    const num = Math.floor(Number(trimmed));
+    if (!Number.isInteger(num) || num < 0) return;
+    app.apply((doc, ctx) =>
+      updateItem(
+        doc,
+        id,
+        {
+          stock: {
+            managed: true,
+            targetQty: num,
+            ...(item.stock?.warnDays !== undefined ? { warnDays: item.stock.warnDays } : {}),
+          },
+        },
+        ctx,
+      ),
+    );
+  }
+
+  function updateWarnDays(value: string): void {
+    if (!item) return;
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      app.apply((doc, ctx) => updateItem(doc, id, { warnDays: null }, ctx));
+      return;
+    }
+    const num = Math.floor(Number(trimmed));
+    if (!Number.isInteger(num) || num < 1) return;
+    app.apply((doc, ctx) => updateItem(doc, id, { warnDays: num }, ctx));
+  }
 
   function commitName() {
     if (!item) return;
@@ -227,6 +397,64 @@
     </div>
 
     <div class="body">
+      <!-- クイック操作カード（消耗品または期限ロットがあるときだけ上部に表示） -->
+      {#if isConsumable || (item.lots && item.lots.length > 0)}
+        <section class="quick-stock-card">
+          <div class="quick-status-row">
+            {#if isConsumable}
+              {@const isZero = (totalQty ?? 0) === 0}
+              <div class="metric">
+                <span class="metric-label">現在庫</span>
+                <span class="metric-val" class:is-zero={isZero} class:is-low-warn={lowStock && !isZero}>
+                  {totalQty ?? 0}
+                  {#if typeof item.stock?.targetQty === 'number'}
+                    <span class="metric-target">/ 目安 {item.stock.targetQty}</span>
+                  {/if}
+                </span>
+                {#if isZero}
+                  <span class="stock-pill danger">在庫 0・要補充</span>
+                {:else if lowStock}
+                  <span class="stock-pill warning">不足</span>
+                {/if}
+              </div>
+            {/if}
+            {#if sortedLots[0]?.expiresAt}
+              <div class="metric">
+                <span class="metric-label">最短期限</span>
+                <span
+                  class="stock-pill"
+                  class:danger={expiryStatus === 'expired'}
+                  class:warning={expiryStatus === 'soon'}
+                  class:neutral={expiryStatus === 'ok'}
+                >
+                  {formatExpiryLabel(sortedLots[0].expiresAt)}
+                </span>
+              </div>
+            {/if}
+          </div>
+
+          <div class="quick-actions">
+            {#if isConsumable}
+              <button
+                type="button"
+                class="small step-btn"
+                disabled={(totalQty ?? 0) <= 0}
+                onclick={() => app.apply((doc, ctx) => adjustItemQty(doc, id, -1, undefined, ctx))}
+              >
+                −1 消費
+              </button>
+              <button
+                type="button"
+                class="small step-btn"
+                onclick={() => app.apply((doc, ctx) => adjustItemQty(doc, id, 1, undefined, ctx))}
+              >
+                +1 補充
+              </button>
+            {/if}
+          </div>
+        </section>
+      {/if}
+
       <!-- 置き場 -->
       <section class="section">
         <div class="section-header">
@@ -342,10 +570,10 @@
         </section>
       {/if}
 
-      <!-- 数量 -->
-      {#if item.qty !== undefined || isAddingQty}
+      <!-- 数量メモ（消耗品管理OFFのときだけ従来通り表示） -->
+      {#if !isConsumable && (item.qty !== undefined || isAddingQty)}
         <section class="section">
-          <label for="item-qty" class="section-label">数量</label>
+          <label for="item-qty" class="section-label">数量メモ</label>
           <input
             use:autofocus={isAddingQty}
             id="item-qty"
@@ -369,7 +597,7 @@
       {/if}
 
       <!-- ＋項目を追加 -->
-      {#if (item.summary === undefined && !isAddingSummary) || (item.qty === undefined && !isAddingQty)}
+      {#if (item.summary === undefined && !isAddingSummary) || (!isConsumable && item.qty === undefined && !isAddingQty)}
         <section class="section add-fields-section">
           <div class="add-fields-header">
             <span class="section-label">＋項目を追加</span>
@@ -387,7 +615,7 @@
                 ＋ 概要
               </button>
             {/if}
-            {#if item.qty === undefined && !isAddingQty}
+            {#if !isConsumable && item.qty === undefined && !isAddingQty}
               <button
                 type="button"
                 class="small"
@@ -396,9 +624,198 @@
                   qtyInput = '';
                 }}
               >
-                ＋ 数量
+                ＋ 数量メモ
               </button>
             {/if}
+          </div>
+        </section>
+      {/if}
+
+      <!-- 管理オプション（独立した2つのオプトイン） -->
+      <section class="section">
+        <span class="section-label">管理オプション</span>
+        <div class="option-toggles">
+          <label class="option-toggle">
+            <input
+              type="checkbox"
+              checked={isExpiryManaged}
+              onchange={(e) => toggleExpiryManaged(e.currentTarget.checked)}
+            />
+            <div>
+              <span class="toggle-title">期限を管理する（複数の期限も登録可）</span>
+              <span class="toggle-desc">賞味期限・使用期限を年月（YYYY-MM）または年月日で記録</span>
+            </div>
+          </label>
+          <label class="option-toggle">
+            <input
+              type="checkbox"
+              checked={isConsumable}
+              onchange={(e) => toggleConsumable(e.currentTarget.checked)}
+            />
+            <div>
+              <span class="toggle-title">消耗品として個数管理する</span>
+              <span class="toggle-desc">目標在庫数（目安）とクイック増減（− / +）を有効化</span>
+            </div>
+          </label>
+        </div>
+      </section>
+
+      <!-- 期限ごとの在庫 -->
+      {#if isExpiryManaged}
+        <section class="section">
+          <div class="section-header">
+            <span class="section-label">期限ごとの在庫（近い順）</span>
+            {#if !isAddingLot}
+              <button type="button" class="small ghost" onclick={openAddLot}>
+                ＋ 追加
+              </button>
+            {/if}
+          </div>
+
+          {#if sortedLots.length === 0}
+            <p class="muted small">登録された期限はありません</p>
+          {:else}
+            <ul class="lot-list">
+              {#each sortedLots as lot, index (index)}
+                {@const days = lot.expiresAt ? daysUntilExpiry(lot.expiresAt) : null}
+                {@const isExp = days !== null && days < 0}
+                {@const isSoon = days !== null && days >= 0 && days <= effectiveWarnDays}
+                <li class="lot-row">
+                  <span
+                    class="lot-date"
+                    class:is-expired={isExp}
+                    class:is-soon={isSoon}
+                  >
+                    {lot.expiresAt ? formatExpiryLabel(lot.expiresAt) : '期限未設定'}
+                  </span>
+                  <div class="lot-controls">
+                    {#if isConsumable}
+                      <button
+                        type="button"
+                        class="mini-step"
+                        onclick={() =>
+                          app.apply((doc, ctx) =>
+                            adjustItemQty(doc, id, -1, { lotIndex: index }, ctx),
+                          )}
+                        aria-label="このロットを1減らす"
+                      >
+                        −
+                      </button>
+                      <span class="lot-qty">{lot.qty ?? 0}</span>
+                      <button
+                        type="button"
+                        class="mini-step"
+                        onclick={() =>
+                          app.apply((doc, ctx) =>
+                            adjustItemQty(doc, id, 1, { lotIndex: index }, ctx),
+                          )}
+                        aria-label="このロットを1増やす"
+                      >
+                        +
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      class="small danger ghost"
+                      onclick={() => app.apply((doc, ctx) => removeItemLot(doc, id, index, ctx))}
+                    >
+                      削除
+                    </button>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+
+          {#if isAddingLot}
+            <div class="add-lot-form">
+              <div class="granularity-row">
+                <span class="small muted">入力単位:</span>
+                <div class="seg-group">
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    class:active={dateGranularity === 'month'}
+                    onclick={() => switchGranularity('month')}
+                  >
+                    年月のみ
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    class:active={dateGranularity === 'day'}
+                    onclick={() => switchGranularity('day')}
+                  >
+                    年月日
+                  </button>
+                </div>
+              </div>
+              <div class="add-lot-inputs">
+                {#if dateGranularity === 'month'}
+                  <input type="month" bind:value={newExpiryInput} aria-label="期限（年月）" />
+                {:else}
+                  <input type="date" bind:value={newExpiryInput} aria-label="期限（年月日）" />
+                {/if}
+                {#if isConsumable}
+                  <label class="qty-inline">
+                    <span>個数</span>
+                    <input type="number" min="1" bind:value={newLotQtyInput} class="narrow-input" />
+                  </label>
+                {/if}
+              </div>
+              <div class="add-lot-actions">
+                <button type="button" class="small primary" onclick={commitAddLot}>
+                  期限を追加
+                </button>
+                <button type="button" class="small" onclick={() => (isAddingLot = false)}>
+                  キャンセル
+                </button>
+              </div>
+            </div>
+          {/if}
+
+          <details class="advanced-details">
+            <summary class="advanced-summary">
+              詳細設定：何日前から知らせるか{#if item.warnDays ?? item.stock?.warnDays}（現在 {item.warnDays ?? item.stock?.warnDays} 日前）{/if}
+            </summary>
+            <div class="inline-setting-row">
+              <div class="inline-setting-control">
+                <input
+                  id="item-warn-days"
+                  type="number"
+                  min="1"
+                  max="365"
+                  placeholder={`既定: ${$app.defaultWarnDays}`}
+                  value={item.warnDays ?? item.stock?.warnDays ?? ''}
+                  onchange={(e) => updateWarnDays(e.currentTarget.value)}
+                  class="narrow-input"
+                  aria-label="何日前から知らせるか"
+                />
+                <span class="small muted">日前から「間近」として表示</span>
+              </div>
+            </div>
+          </details>
+        </section>
+      {/if}
+
+      <!-- ストック設定 -->
+      {#if isConsumable}
+        <section class="section">
+          <span class="section-label">ストック設定</span>
+          <div class="inline-setting-row">
+            <label class="small" for="item-target-qty">補充の目安（この数未満で「不足」）</label>
+            <div class="inline-setting-control">
+              <input
+                id="item-target-qty"
+                type="number"
+                min="0"
+                placeholder="未設定"
+                value={item.stock?.targetQty ?? ''}
+                onchange={(e) => updateTargetQty(e.currentTarget.value)}
+                class="narrow-input"
+              />
+              <span class="small muted">個</span>
+            </div>
           </div>
         </section>
       {/if}
@@ -762,5 +1179,276 @@
       z-index: 10;
       border-left: none;
     }
+  }
+
+  .quick-stock-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: var(--space-3);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .quick-status-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .metric {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .metric-label {
+    font-size: var(--font-size-small);
+    color: var(--text-muted);
+  }
+
+  .metric-val {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .metric-val.is-zero {
+    color: var(--danger);
+  }
+
+  .metric-val.is-low-warn {
+    color: var(--warning);
+  }
+
+  .metric-target {
+    font-size: var(--font-size-small);
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  .quick-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .step-btn {
+    font-weight: 600;
+  }
+
+  .stock-pill {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--font-size-tiny);
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+  }
+
+  .stock-pill.danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .stock-pill.warning {
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+
+  .stock-pill.neutral {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+  }
+
+  .option-toggles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .option-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    cursor: pointer;
+  }
+
+  .option-toggle input {
+    margin-top: 3px;
+  }
+
+  .toggle-title {
+    display: block;
+    font-size: var(--font-size-small);
+    font-weight: 600;
+  }
+
+  .toggle-desc {
+    display: block;
+    font-size: var(--font-size-tiny);
+    color: var(--text-muted);
+  }
+
+  .lot-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .lot-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+  }
+
+  .lot-date {
+    font-size: var(--font-size-small);
+    font-weight: 500;
+  }
+
+  .lot-date.is-expired {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .lot-date.is-soon {
+    color: var(--warning);
+    font-weight: 600;
+  }
+
+  .lot-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
+  .mini-step {
+    min-width: 30px;
+    min-height: 30px;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .lot-qty {
+    min-width: 24px;
+    text-align: center;
+    font-size: var(--font-size-small);
+    font-weight: 600;
+  }
+
+  .add-lot-form {
+    padding: var(--space-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .granularity-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .seg-group {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    overflow: hidden;
+  }
+
+  .seg-btn {
+    border: none;
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--font-size-tiny);
+    padding: 4px 8px;
+    cursor: pointer;
+  }
+
+  .seg-btn.active {
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .add-lot-inputs {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .qty-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--font-size-small);
+  }
+
+  .narrow-input {
+    width: 112px;
+    min-height: var(--touch-compact);
+    padding: 4px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .add-lot-actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .inline-setting-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: var(--space-1);
+  }
+
+  .inline-setting-control {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .advanced-details {
+    margin-top: var(--space-1);
+    border-top: 1px dashed var(--border);
+    padding-top: var(--space-2);
+  }
+
+  .advanced-summary {
+    font-size: var(--font-size-small);
+    color: var(--text-muted);
+    cursor: pointer;
+    user-select: none;
   }
 </style>

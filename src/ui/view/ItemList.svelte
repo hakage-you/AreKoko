@@ -7,6 +7,7 @@
   import type { ArekokoDocument, Area, Id, Item } from '../../core/types';
   import { NIL_ID } from '../../core/constants';
   import CreateItemPlacingModal, { type PlaceChoice } from '../components/CreateItemPlacingModal.svelte';
+  import AiRegisterModal from '../components/AiRegisterModal.svelte';
   import {
     itemsInScope,
     drawingOffset,
@@ -18,12 +19,20 @@
     groupItemsByArea,
     type GroupItemsResult,
   } from '../../view/itemGrouping';
+  import {
+    formatExpiryLabel,
+    getEarliestExpiry,
+    getExpiryStatus,
+    getTotalQty,
+    isStockLow,
+  } from '../../core/stock';
 
   const app = getApp();
   const ui = getViewUi();
 
   let isAdding = $state(false);
   let newItemName = $state('');
+  let aiRegisterOpen = $state(false);
 
   $effect(() => {
     if ($app.view?.placing) {
@@ -319,20 +328,32 @@
             </button>
           </div>
         {:else}
-          <button
-            type="button"
-            class="small add-btn"
-            onclick={() => {
-              isAdding = true;
-              newItemName = '';
-            }}
-          >
-            ＋モノを追加
-          </button>
+          <div class="add-actions-row">
+            <button
+              type="button"
+              class="small add-btn"
+              onclick={() => {
+                isAdding = true;
+                newItemName = '';
+              }}
+            >
+              ＋モノを追加
+            </button>
+            {#if $app.ai.diffPatch || $app.ai.byok}
+              <button
+                type="button"
+                class="small ai-add-btn"
+                onclick={() => (aiRegisterOpen = true)}
+              >
+                AI で登録・更新
+              </button>
+            {/if}
+          </div>
         {/if}
       </div>
     {/if}
   </div>
+  <AiRegisterModal open={aiRegisterOpen} onclose={() => (aiRegisterOpen = false)} />
 
   {#snippet itemRow(item: Item, showPlaceChip: boolean)}
     {@const isFocus = $app.view?.focus === item.id}
@@ -399,8 +420,32 @@
                 <span class="badge badge-storage">収納</span>
               {/if}
               <span class="item-name">{item.name}</span>
-              {#if item.qty !== undefined}
-                <span class="item-qty">×{item.qty}</span>
+              {#if item.stock?.managed && getTotalQty(item) !== null}
+                {@const totalQty = getTotalQty(item)!}
+                {@const low = isStockLow(item)}
+                {@const isZero = totalQty === 0}
+                <span
+                  class="stock-qty-badge"
+                  class:is-zero={isZero}
+                  class:is-low={low && !isZero}
+                >
+                  残 {totalQty}{typeof item.stock.targetQty === 'number'
+                    ? `/${item.stock.targetQty}`
+                    : ''}
+                </span>
+              {:else if getTotalQty(item) !== null}
+                <span class="item-qty">×{getTotalQty(item)}</span>
+              {/if}
+              {#if getEarliestExpiry(item)}
+                {@const earliest = getEarliestExpiry(item)!}
+                {@const expStatus = getExpiryStatus(item, $app.defaultWarnDays)}
+                <span
+                  class="expiry-badge"
+                  class:is-expired={expStatus === 'expired'}
+                  class:is-soon={expStatus === 'soon'}
+                >
+                  {formatExpiryLabel(earliest)}
+                </span>
               {/if}
               {#if item.summary}
                 <span class="item-summary">{item.summary}</span>
@@ -1081,5 +1126,47 @@
       padding: 0 var(--space-3);
       font-size: var(--font-size);
     }
+  }
+  .item-primary {
+    flex-wrap: wrap;
+  }
+
+  .stock-qty-badge,
+  .expiry-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--font-size-tiny);
+    font-weight: 600;
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .stock-qty-badge {
+    color: var(--text);
+  }
+
+  .stock-qty-badge.is-zero,
+  .expiry-badge.is-expired {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  .stock-qty-badge.is-low,
+  .expiry-badge.is-soon {
+    background: var(--warning-soft);
+    color: var(--warning);
+    border-color: var(--warning);
+  }
+
+  .add-actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
 </style>

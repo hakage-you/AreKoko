@@ -1,11 +1,39 @@
 // アプリの設定（localStorage）。
 // 詳細設計UI 2.4、設計 8.7、原則7。
 
+import type { SearchQuery } from '../search/search';
+
 export type ThemeMode = 'system' | 'light' | 'dark';
+
+export interface SearchPreset {
+  id: string;
+  name: string;
+  query: SearchQuery;
+}
+
+export interface AiSettings {
+  diffPatch: boolean;
+  byok: boolean;
+  mcp: boolean;
+  byokProvider?: 'gemini' | 'openai' | 'anthropic';
+  byokApiKey?: string;
+  byokModel?: string;
+  byokThinking?: '' | 'minimal' | 'low' | 'medium' | 'high';
+}
+
+export const DEFAULT_AI_SETTINGS: AiSettings = {
+  diffPatch: false,
+  byok: false,
+  mcp: false,
+  byokThinking: '',
+};
 
 export interface AppSettings {
   autosave: boolean;
   theme?: ThemeMode;
+  defaultWarnDays?: number;
+  searchPresets?: SearchPreset[];
+  ai?: AiSettings;
 }
 
 const SETTINGS_KEY = 'arekoko.settings';
@@ -56,7 +84,66 @@ export function loadSettings(storage?: Storage): AppSettings {
         parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
           ? parsed.theme
           : 'system';
-      return { autosave: parsed.autosave, theme };
+      const result: AppSettings = { autosave: parsed.autosave, theme };
+      if (
+        typeof parsed.defaultWarnDays === 'number' &&
+        Number.isInteger(parsed.defaultWarnDays) &&
+        parsed.defaultWarnDays >= 1
+      ) {
+        result.defaultWarnDays = parsed.defaultWarnDays;
+      }
+      if (Array.isArray(parsed.searchPresets)) {
+        const validPresets = parsed.searchPresets.filter(
+          (p: unknown): p is SearchPreset =>
+            !!p &&
+            typeof p === 'object' &&
+            typeof (p as SearchPreset).id === 'string' &&
+            typeof (p as SearchPreset).name === 'string' &&
+            !!(p as SearchPreset).query &&
+            typeof (p as SearchPreset).query === 'object',
+        );
+        if (validPresets.length > 0) {
+          result.searchPresets = validPresets;
+        }
+      }
+      if (parsed.ai && typeof parsed.ai === 'object') {
+        const aiObj = parsed.ai as Record<string, unknown>;
+        if (
+          typeof aiObj.diffPatch === 'boolean' &&
+          typeof aiObj.byok === 'boolean' &&
+          typeof aiObj.mcp === 'boolean'
+        ) {
+          const ai: AiSettings = {
+            diffPatch: aiObj.diffPatch,
+            byok: aiObj.byok,
+            mcp: aiObj.mcp,
+          };
+          if (
+            aiObj.byokProvider === 'gemini' ||
+            aiObj.byokProvider === 'openai' ||
+            aiObj.byokProvider === 'anthropic'
+          ) {
+            ai.byokProvider = aiObj.byokProvider;
+          }
+          if (typeof aiObj.byokApiKey === 'string' && aiObj.byokApiKey.length > 0) {
+            ai.byokApiKey = aiObj.byokApiKey;
+          }
+          if (typeof aiObj.byokModel === 'string' && aiObj.byokModel.length > 0) {
+            ai.byokModel = aiObj.byokModel;
+          }
+          if (
+            aiObj.byokThinking === '' ||
+            aiObj.byokThinking === 'minimal' ||
+            aiObj.byokThinking === 'low' ||
+            aiObj.byokThinking === 'medium' ||
+            aiObj.byokThinking === 'high'
+          ) {
+            ai.byokThinking = aiObj.byokThinking;
+          }
+          result.ai = ai;
+        }
+      }
+      return result;
     }
     return { ...DEFAULT_SETTINGS };
   } catch {

@@ -5,7 +5,14 @@
   import { getIndexes } from '../../core/indexes';
   import { isEmptyQuery } from '../../search/search';
   import { drawingOffset, offsetText } from '../../view/model';
-import type { Item } from '../../core/types';
+  import {
+    formatExpiryLabel,
+    getEarliestExpiry,
+    getExpiryStatus,
+    getTotalQty,
+    isStockLow,
+  } from '../../core/stock';
+  import type { Item } from '../../core/types';
   import { getBadgeStyle } from '../color';
 
   interface Props {
@@ -205,6 +212,11 @@ import type { Item } from '../../core/types';
             <span class="group-count muted">（{row.count}）</span>
           </div>
         {:else}
+          {@const totalQty = getTotalQty(row.item)}
+          {@const earliest = getEarliestExpiry(row.item)}
+          {@const expStatus = getExpiryStatus(row.item, $app.defaultWarnDays)}
+          {@const low = isStockLow(row.item)}
+          {@const isZero = (totalQty ?? 0) === 0}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_interactive_supports_focus -->
           <div
@@ -244,8 +256,27 @@ import type { Item } from '../../core/types';
                   <span class="badge badge-notice">メモ</span>
                 {/if}
                 <span class="item-name-text">{row.item.name}</span>
-                {#if row.item.qty !== undefined}
-                  <span class="item-qty muted">×{row.item.qty}</span>
+                {#if row.item.stock?.managed && totalQty !== null}
+                  <span
+                    class="badge stock-qty-badge"
+                    class:is-zero={isZero}
+                    class:is-low={low && !isZero}
+                  >
+                    残 {totalQty}{typeof row.item.stock.targetQty === 'number'
+                      ? `/${row.item.stock.targetQty}`
+                      : ''}
+                  </span>
+                {:else if totalQty !== null}
+                  <span class="item-qty muted">×{totalQty}</span>
+                {/if}
+                {#if earliest}
+                  <span
+                    class="badge expiry-badge"
+                    class:is-expired={expStatus === 'expired'}
+                    class:is-soon={expStatus === 'soon'}
+                  >
+                    {formatExpiryLabel(earliest)}
+                  </span>
                 {/if}
                 {#if row.item.summary}
                   <span class="item-summary">{row.item.summary}</span>
@@ -498,11 +529,14 @@ import type { Item } from '../../core/types';
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 500;
+    flex: 0 1 auto;
+    min-width: 4em;
   }
 
   .item-qty {
     font-size: var(--font-size-small);
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .item-summary {
@@ -513,7 +547,7 @@ import type { Item } from '../../core/types';
     white-space: nowrap;
     margin-left: var(--space-1);
     font-weight: normal;
-    flex: 0 1 auto;
+    flex: 1 1 0;
     min-width: 0;
     opacity: 0.85;
   }
@@ -681,6 +715,44 @@ import type { Item } from '../../core/types';
     font-weight: 600;
   }
 
+  .stock-qty-badge {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .stock-qty-badge.is-zero {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  .stock-qty-badge.is-low {
+    background: var(--warning-soft);
+    color: var(--warning);
+    border-color: var(--warning);
+  }
+
+  .expiry-badge {
+    background: var(--surface-2);
+    color: var(--text-muted);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .expiry-badge.is-expired {
+    background: var(--danger-soft);
+    color: var(--danger);
+    border-color: var(--danger);
+  }
+
+  .expiry-badge.is-soon {
+    background: var(--warning-soft);
+    color: var(--warning);
+    border-color: var(--warning);
+  }
+
   @media (max-width: 767.98px) {
     .table-header {
       display: none;
@@ -704,6 +776,10 @@ import type { Item } from '../../core/types';
 
     .mobile-sub {
       display: block;
+    }
+
+    .item-summary {
+      display: none;
     }
 
     .col-name {

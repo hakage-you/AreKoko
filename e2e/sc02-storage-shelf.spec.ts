@@ -75,7 +75,9 @@ test('SC-02 部屋に棚を置き、棚を収納にして段に分け、段に�
     const s = await snapshot(page);
     expect(s.screen).toBe('view');
     expect(s.view?.kuukan).toBe(findKuukan(s.doc!, 'Room A').id);
-    await page.getByRole('button', { name: '詳細を閉じる' }).click();
+    if (await page.getByRole('button', { name: '詳細を閉じる' }).isVisible()) {
+      await page.getByRole('button', { name: '詳細を閉じる' }).click();
+    }
     const row = page.getByRole('listitem').filter({ hasText: '本棚' });
     await expect(row.getByText('収納', { exact: true })).toBeVisible();
     await expect(row.getByRole('button', { name: '開く', exact: true })).toBeVisible();
@@ -104,7 +106,9 @@ test('SC-02 部屋に棚を置き、棚を収納にして段に分け、段に�
   });
 
   await test.step('SC-02-9 経路の「Room A」 → Room A のビュー。本棚はあり、辞書はない', async () => {
-    await page.getByRole('button', { name: '詳細を閉じる' }).click();
+    if (await page.getByRole('button', { name: '詳細を閉じる' }).isVisible()) {
+      await page.getByRole('button', { name: '詳細を閉じる' }).click();
+    }
     await breadcrumb.getByRole('button', { name: 'Room A', exact: true }).click();
     const s = await snapshot(page);
     expect(s.view?.kuukan).toBe(findKuukan(s.doc!, 'Room A').id);

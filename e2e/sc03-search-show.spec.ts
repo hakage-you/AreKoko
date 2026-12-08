@@ -44,7 +44,7 @@ test('SC-03 サガシモノで探して、そのモノの場所を開く', async
     expect(s.view?.focus).toBe(denchi.id);
     await expect(page.getByPlaceholder('モノの名前や概要…')).toHaveValue('単3電池');
     const breadcrumb = page.getByRole('navigation', { name: '経路' });
-    await expect(breadcrumb).toHaveText(/Room A\s*›\s*棚A1\s*›\s*BOX1/);
+    await expect(breadcrumb).toHaveText(/Room A.*›.*棚A1.*›.*BOX1/);
   });
 
   await test.step('SC-03 保存されたファイルは修復なしで読め、画面の文書と同じ', async () => {

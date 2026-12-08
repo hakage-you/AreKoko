@@ -457,3 +457,112 @@ describe('suggest', () => {
     expect(suggest(doc, '該当なしの文字列')).toEqual({ tags: [], categories: [] });
   });
 });
+
+describe('searchItems 期限・在庫フィルタと並び替え', () => {
+  it('期限・在庫で絞り込み、期限順・在庫順・名前順・更新順で並び替えできる', () => {
+    const base = createBaseDoc();
+    const now = new Date(2026, 11, 8, 12, 0, 0); // 2026-12-08
+    const doc: ArekokoDocument = {
+      ...base,
+      membership: {
+        ...base.membership,
+        items: [
+          {
+            id: 'i-ok',
+            name: '保存水',
+            place: NIL_ID,
+            category: null,
+            tags: [],
+            lots: [{ expiresAt: '2028-01', qty: 6 }],
+            stock: { managed: true, targetQty: 12 },
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+          {
+            id: 'i-exp',
+            name: 'カレー',
+            place: NIL_ID,
+            category: null,
+            tags: [],
+            lots: [{ expiresAt: '2026-12-01', qty: 1 }],
+            stock: { managed: true, targetQty: 3 },
+            updatedAt: '2026-12-05T00:00:00.000Z',
+          },
+          {
+            id: 'i-soon',
+            name: 'サバ缶',
+            place: NIL_ID,
+            category: null,
+            tags: [],
+            lots: [{ expiresAt: '2026-12-20', qty: 4 }],
+            stock: { managed: true, targetQty: 4 },
+            updatedAt: '2026-12-03T00:00:00.000Z',
+          },
+          {
+            id: 'i-zero',
+            name: '洗剤',
+            place: NIL_ID,
+            category: null,
+            tags: [],
+            qty: 0,
+            stock: { managed: true, targetQty: 2 },
+            updatedAt: '2026-12-08T00:00:00.000Z',
+          },
+          {
+            id: 'i-plain',
+            name: 'ハサミ',
+            place: NIL_ID,
+            category: null,
+            tags: [],
+            updatedAt: '2026-10-01T00:00:00.000Z',
+          },
+        ],
+      },
+    };
+
+    expect(searchItems(doc, { expiry: 'expired' }, { now }).map(i => i.id)).toEqual(['i-exp']);
+    expect(searchItems(doc, { expiry: 'expired-or-soon' }, { now }).map(i => i.id)).toEqual([
+      'i-exp',
+      'i-soon',
+    ]);
+    expect(searchItems(doc, { expiry: 'has-expiry' }, { now }).map(i => i.id)).toEqual([
+      'i-ok',
+      'i-exp',
+      'i-soon',
+    ]);
+
+    expect(searchItems(doc, { stock: 'low' }, { now }).map(i => i.id)).toEqual([
+      'i-ok',
+      'i-exp',
+      'i-zero',
+    ]);
+    expect(searchItems(doc, { stock: 'zero' }, { now }).map(i => i.id)).toEqual(['i-zero']);
+    expect(searchItems(doc, { stock: 'managed' }, { now }).map(i => i.id)).toEqual([
+      'i-ok',
+      'i-exp',
+      'i-soon',
+      'i-zero',
+    ]);
+
+    expect(searchItems(doc, { sort: 'expiry-asc' }, { now }).map(i => i.id)).toEqual([
+      'i-exp',
+      'i-soon',
+      'i-ok',
+      'i-zero',
+      'i-plain',
+    ]);
+    expect(searchItems(doc, { sort: 'qty-asc' }, { now }).map(i => i.id)).toEqual([
+      'i-zero',
+      'i-exp',
+      'i-soon',
+      'i-ok',
+      'i-plain',
+    ]);
+    expect(searchItems(doc, { sort: 'updated-desc' }, { now }).map(i => i.id)).toEqual([
+      'i-zero',
+      'i-exp',
+      'i-soon',
+      'i-ok',
+      'i-plain',
+    ]);
+  });
+});

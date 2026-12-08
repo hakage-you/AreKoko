@@ -4,8 +4,24 @@ import { NIL_ID } from '../core/constants';
 import { getIndexes } from '../core/indexes';
 import type { Indexes } from '../core/indexes';
 import { itemsWithin } from '../core/places';
+import {
+  getEarliestExpiry,
+  getExpiryStatus,
+  getTotalQty,
+  isStockLow,
+  parseExpiryEndDate,
+} from '../core/stock';
 import type { ArekokoDocument, Category, Id, Item, Tag } from '../core/types';
 import { normalizeForMatch } from './normalize';
+
+export type ExpiryFilter = 'expired' | 'expired-or-soon' | 'has-expiry';
+export type StockFilter = 'low' | 'zero' | 'managed';
+export type SearchSort = 'default' | 'name' | 'expiry-asc' | 'qty-asc' | 'updated-desc';
+
+export interface SearchOptions {
+  defaultWarnDays?: number;
+  now?: Date;
+}
 
 export interface SearchQuery {
   /** 名前と概要。空白で区切った語をすべて含む。 */
@@ -20,6 +36,12 @@ export interface SearchQuery {
   unsetOnly?: boolean;
   /** 収納だけ。 */
   storageOnly?: boolean;
+  /** 期限による絞り込み。 */
+  expiry?: ExpiryFilter;
+  /** 在庫状態による絞り込み。 */
+  stock?: StockFilter;
+  /** 並び替え。 */
+  sort?: SearchSort;
 }
 
 /** 名前と概要の正規化文字列のキャッシュ（Item は不変なので安全）。 */
@@ -85,6 +107,12 @@ export function isEmptyQuery(q: SearchQuery): boolean {
   if (q.storageOnly) {
     return false;
   }
+  if (q.expiry !== undefined) {
+    return false;
+  }
+  if (q.stock !== undefined) {
+    return false;
+  }
   return true;
 }
 
@@ -139,7 +167,11 @@ function intersectSets(sets: Set<Item>[]): Set<Item> {
  * place・tags・category の条件があれば索引から候補の集合を作って交わりを取り、残りの条件で照らす。
  * 結果の並びは doc.membership.items の順序。
  */
-export function searchItems(doc: ArekokoDocument, q: SearchQuery): Item[] {
+export function searchItems(
+  doc: ArekokoDocument,
+  q: SearchQuery,
+  opts?: SearchOptions,
+): Item[] {
   const indexes = getIndexes(doc);
   const candidateSets: Set<Item>[] = [];
 
@@ -219,6 +251,29 @@ export function searchItems(doc: ArekokoDocument, q: SearchQuery): Item[] {
     if (q.storageOnly && !indexes.kuukanByOwner.has(item.id)) {
       continue;
     }
+    if (q.expiry !== undefined) {
+      const status = getExpiryStatus(item, opts?.defaultWarnDays, opts?.now);
+      if (q.expiry === 'expired' && status !== 'expired') {
+        continue;
+      }
+      if (q.expiry === 'expired-or-soon' && status !== 'expired' && status !== 'soon') {
+        continue;
+      }
+      if (q.expiry === 'has-expiry' && status === 'none') {
+        continue;
+      }
+    }
+    if (q.stock !== undefined) {
+      if (q.stock === 'managed' && !item.stock?.managed) {
+        continue;
+      }
+      if (q.stock === 'zero' && (!item.stock?.managed || (getTotalQty(item) ?? 0) !== 0)) {
+        continue;
+      }
+      if (q.stock === 'low' && !isStockLow(item)) {
+        continue;
+      }
+    }
     if (words.length > 0) {
       const text = getItemSearchText(item);
       let match = true;
@@ -233,6 +288,37 @@ export function searchItems(doc: ArekokoDocument, q: SearchQuery): Item[] {
       }
     }
     results.push(item);
+  }
+
+  if (q.sort && q.sort !== 'default') {
+    const sortKey = q.sort;
+    results.sort((a, b) => {
+      if (sortKey === 'name') {
+        return a.name.localeCompare(b.name, 'ja');
+      }
+      if (sortKey === 'expiry-asc') {
+        const ea = getEarliestExpiry(a);
+        const eb = getEarliestExpiry(b);
+        if (!ea && !eb) return 0;
+        if (!ea) return 1;
+        if (!eb) return -1;
+        const ta = parseExpiryEndDate(ea)?.getTime() ?? Number.POSITIVE_INFINITY;
+        const tb = parseExpiryEndDate(eb)?.getTime() ?? Number.POSITIVE_INFINITY;
+        return ta - tb;
+      }
+      if (sortKey === 'qty-asc') {
+        const qa = getTotalQty(a);
+        const qb = getTotalQty(b);
+        if (qa === null && qb === null) return 0;
+        if (qa === null) return 1;
+        if (qb === null) return -1;
+        return qa - qb;
+      }
+      if (sortKey === 'updated-desc') {
+        return (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '');
+      }
+      return 0;
+    });
   }
 
   return results;

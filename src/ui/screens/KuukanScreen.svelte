@@ -11,6 +11,7 @@
   import TemplateThumb from '../components/TemplateThumb.svelte';
   import KuukanThumb from '../components/KuukanThumb.svelte';
   import KuukanIconPickerModal from '../components/KuukanIconPickerModal.svelte';
+  import { summarizeAttention } from '../../core/stock';
 
   const app = getApp();
 
@@ -122,6 +123,12 @@
 
   // 未設定のほかにクウカンがない（はじめて）。最初の一歩の案内を出す
   const isFirstTime = $derived(customKuukans.length === 0 && storageKuukans.length === 0);
+
+  const attention = $derived(
+    $app.doc
+      ? summarizeAttention($app.doc.membership.items, $app.defaultWarnDays)
+      : { expired: 0, soon: 0, lowStock: 0, total: 0 },
+  );
 
   function hasDrawing(kuukanId: Id): boolean {
     const doc = $app.doc;
@@ -409,6 +416,45 @@
       モノを置く場所（部屋・物置・棚の中など）を<strong>クウカン</strong>と呼びます。クウカンを開くと、中のモノを見たり追加したりできます。
     </p>
   </div>
+
+  {#if attention.total > 0}
+    <div class="attention-bar" role="status">
+      <div class="attention-items">
+        {#if attention.expired > 0 || attention.soon > 0}
+          <button
+            type="button"
+            class="ghost attention-link"
+            onclick={() => app.openAttentionInSearch('expiring')}
+          >
+            <svg class="attention-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <polyline points="12 7 12 12 15 15" />
+            </svg>
+            <span>
+              {#if attention.expired > 0}期限切れ {attention.expired}件{/if}
+              {#if attention.expired > 0 && attention.soon > 0}・{/if}
+              {#if attention.soon > 0}間近 {attention.soon}件{/if}
+            </span>
+            <span class="attention-action">確認する →</span>
+          </button>
+        {/if}
+
+        {#if attention.lowStock > 0}
+          <button
+            type="button"
+            class="ghost attention-link"
+            onclick={() => app.openAttentionInSearch('low')}
+          >
+            <svg class="attention-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+            </svg>
+            <span>要補充 {attention.lowStock}件</span>
+            <span class="attention-action">確認する →</span>
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/if}
 
   {#if isFirstTime}
     <!-- はじめて：最初の一歩だけを示す（レビュー2） -->
@@ -1134,5 +1180,43 @@
     :global(.dialog-body) {
       padding: var(--space-2) var(--space-3);
     }
+  }
+  .attention-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--warning);
+    border-radius: var(--radius);
+    padding: var(--space-1) var(--space-3);
+  }
+
+  .attention-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    align-items: center;
+  }
+
+  .attention-link {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch);
+    padding: 4px 6px;
+    font-size: var(--font-size-small);
+    color: var(--text);
+  }
+
+  .attention-svg {
+    width: 16px;
+    height: 16px;
+    color: var(--warning);
+    flex-shrink: 0;
+  }
+
+  .attention-action {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    font-weight: 600;
   }
 </style>

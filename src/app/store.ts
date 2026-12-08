@@ -23,7 +23,14 @@ import { MemoryBackend, openDroppedFile as defaultOpenDroppedFile } from '../fil
 import type { SaveStatus, Timers } from '../file/session';
 import { DocumentSession } from '../file/session';
 import type { RecentEntry } from '../file/recent';
-import type { AppSettings, ThemeMode } from '../file/settings';
+import {
+  DEFAULT_AI_SETTINGS,
+  type AiSettings,
+  type AppSettings,
+  type SearchPreset,
+  type ThemeMode,
+} from '../file/settings';
+import { DEFAULT_WARN_DAYS } from '../core/stock';
 import { sampleDocument } from '../core/sample';
 import type { SearchQuery } from '../search/search';
 import type { Point } from '../core/types';
@@ -105,6 +112,9 @@ export interface AppState {
   recent: RecentEntry[];
   supportsOverwrite: boolean;
   theme: ThemeMode;
+  defaultWarnDays: number;
+  searchPresets: SearchPreset[];
+  ai: AiSettings;
   editor: EditorTarget | null;     // screen が 'editor' のときだけ
   view: ViewTarget | null;         // screen が 'view' のとき（と、そこから開いたクウカン編集の間）だけ
   help: HelpTopic | null;          // 開いているヘルプ
@@ -163,6 +173,9 @@ export class AppStore {
       recent: [],
       supportsOverwrite: deps.supportsFileSystemAccess(),
       theme: 'system',
+      defaultWarnDays: DEFAULT_WARN_DAYS,
+      searchPresets: [],
+      ai: { ...DEFAULT_AI_SETTINGS },
       editor: null,
       view: null,
       help: null,
@@ -224,6 +237,9 @@ export class AppStore {
     this.updateState({
       autosave: settings.autosave,
       theme,
+      defaultWarnDays: settings.defaultWarnDays ?? DEFAULT_WARN_DAYS,
+      searchPresets: settings.searchPresets ?? [],
+      ai: settings.ai ? { ...settings.ai } : { ...DEFAULT_AI_SETTINGS },
       recent,
       supportsOverwrite: this.deps.supportsFileSystemAccess(),
     });
@@ -637,6 +653,53 @@ export class AppStore {
     this.updateState({ theme });
   }
 
+  setDefaultWarnDays(days: number): void {
+    if (!Number.isFinite(days)) return;
+    const normalized = Math.max(1, Math.min(365, Math.floor(days)));
+    const settings = this.deps.loadSettings();
+    this.deps.saveSettings({ ...settings, defaultWarnDays: normalized });
+    this.updateState({ defaultWarnDays: normalized });
+  }
+
+  setAiSettings(ai: AiSettings): void {
+    const next: AiSettings = { ...ai };
+    const settings = this.deps.loadSettings();
+    this.deps.saveSettings({ ...settings, ai: next });
+    this.updateState({ ai: next });
+  }
+
+  saveSearchPreset(name: string, query: SearchQuery): void {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const preset: SearchPreset = {
+      id: this.deps.newId(),
+      name: trimmed,
+      query: { ...query },
+    };
+    const nextPresets = [...this._state.searchPresets, preset];
+    const settings = this.deps.loadSettings();
+    this.deps.saveSettings({ ...settings, searchPresets: nextPresets });
+    this.updateState({ searchPresets: nextPresets });
+    this.showToast('info', `プリセット「${trimmed}」を保存しました`);
+  }
+
+  deleteSearchPreset(id: string): void {
+    const nextPresets = this._state.searchPresets.filter(p => p.id !== id);
+    if (nextPresets.length === this._state.searchPresets.length) return;
+    const settings = this.deps.loadSettings();
+    this.deps.saveSettings({ ...settings, searchPresets: nextPresets });
+    this.updateState({ searchPresets: nextPresets });
+  }
+
+  openAttentionInSearch(mode: 'expiring' | 'low'): void {
+    this.setQuery(
+      mode === 'expiring'
+        ? { expiry: 'expired-or-soon', sort: 'expiry-asc' }
+        : { stock: 'low', sort: 'qty-asc' },
+    );
+    this.setScreen('search');
+  }
+
   private applyTheme(theme: ThemeMode): void {
     if (typeof document !== 'undefined') {
       if (theme === 'system') {
@@ -791,6 +854,7 @@ export class AppStore {
       canRedo: false,
       highlights: new Set(),
       selection: new Set(),
+      detail: null,
     });
   }
 

@@ -1,8 +1,80 @@
 <script lang="ts">
   import { getApp } from '../context';
   import { CREDITS } from '../../app/credits';
+  import {
+    fetchAvailableModels,
+    type ByokModelInfo,
+    type ByokProvider,
+    type ByokThinkingLevel,
+  } from '../../ai/byok';
 
   const app = getApp();
+
+  let availableModels = $state<ByokModelInfo[]>([]);
+  let modelsLoading = $state(false);
+  let modelsError = $state<string | null>(null);
+  let lastFetchedKey = $state('');
+
+  const isByokKeyMissing = $derived(
+    $app.ai.byok && !($app.ai.byokApiKey ?? '').trim(),
+  );
+  const isByokModelMissing = $derived(
+    $app.ai.byok && !($app.ai.byokModel ?? '').trim(),
+  );
+  const isByokIncomplete = $derived(isByokKeyMissing || isByokModelMissing);
+  const selectedModelInfo = $derived(
+    availableModels.find((m) => m.id === ($app.ai.byokModel ?? '').trim()),
+  );
+
+  $effect(() => {
+    const enabled = $app.ai.byok;
+    const provider = $app.ai.byokProvider ?? 'gemini';
+    const key = ($app.ai.byokApiKey ?? '').trim();
+    const sig = `${provider}:${key}`;
+    if (
+      enabled &&
+      key &&
+      availableModels.length === 0 &&
+      !modelsLoading &&
+      !modelsError &&
+      lastFetchedKey !== sig
+    ) {
+      void loadModels(provider, key);
+    }
+  });
+
+  async function loadModels(provider: ByokProvider, apiKey: string): Promise<void> {
+    const key = apiKey.trim();
+    if (!key) {
+      availableModels = [];
+      modelsError = null;
+      lastFetchedKey = '';
+      return;
+    }
+    lastFetchedKey = `${provider}:${key}`;
+    modelsLoading = true;
+    modelsError = null;
+    try {
+      const list = await fetchAvailableModels(provider, key);
+      availableModels = list;
+      const cur = ($app.ai.byokModel ?? '').trim();
+      const matched = cur !== '' ? list.find((m) => m.id === cur) : undefined;
+      if (!matched && cur !== '') {
+        app.setAiSettings({
+          ...$app.ai,
+          byokProvider: provider,
+          byokApiKey: key,
+          byokModel: '',
+          byokThinking: '',
+        });
+      }
+    } catch (err) {
+      availableModels = [];
+      modelsError = err instanceof Error ? err.message : 'モデル一覧の取得に失敗しました。';
+    } finally {
+      modelsLoading = false;
+    }
+  }
 
   // 説明ページの場所（アプリと同じ場所の ai.md。詳細設計 段階7 F3）
   const aiPageUrl = new URL('ai.md', document.baseURI).href;
@@ -89,6 +161,234 @@
         >
           別の名前で保存
         </button>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="section-title">期限・ストック管理</h2>
+
+      <div class="setting-item">
+        <label class="setting-field-label" for="settings-warn-days">
+          期限が近いと知らせる日数（既定）
+        </label>
+        <div class="warn-days-row">
+          <input
+            id="settings-warn-days"
+            type="number"
+            min="1"
+            max="365"
+            value={$app.defaultWarnDays}
+            onchange={(e) => app.setDefaultWarnDays(Number(e.currentTarget.value))}
+            class="warn-days-input"
+          />
+          <span class="muted small">日前から「間近」として表示</span>
+        </div>
+        <p class="setting-description">
+          期限の何日前から警告や絞り込み対象に含めるかを決めます。モノの詳細画面でモノごとに上書きもできます。
+        </p>
+      </div>
+    </section>
+
+    <section class="settings-section">
+      <h2 class="section-title">AI インテグレーション（オプトイン）</h2>
+      <p class="setting-description">
+        すべて初期状態ではオフです。有効にした機能だけ画面にボタンが表示されます。
+      </p>
+
+      <div class="setting-item">
+        <label class="toggle-row">
+          <input
+            type="checkbox"
+            checked={$app.ai.diffPatch}
+            onchange={(e) =>
+              app.setAiSettings({ ...$app.ai, diffPatch: e.currentTarget.checked })}
+          />
+          <span class="setting-field-label">外部 AI 連携（差分パッチのコピペ）</span>
+        </label>
+        <p class="setting-description">
+          ChatGPT / Gemini / Claude などの外部 AI に渡すプロンプトをコピーし、返ってきた JSON 差分をプレビュー付きで取り込みます。
+        </p>
+      </div>
+
+      <div class="setting-item">
+        <label class="toggle-row">
+          <input
+            type="checkbox"
+            checked={$app.ai.byok}
+            onchange={(e) =>
+              app.setAiSettings({ ...$app.ai, byok: e.currentTarget.checked })}
+          />
+          <span class="setting-field-label">AI API 直接連携（自分の API キーを使用）</span>
+        </label>
+        <p class="setting-description">
+          API キーをブラウザ（localStorage）に保存し、Gemini / OpenAI / Anthropic の外部 API へ直接送信して画像付き登録や在庫相談を行います。
+        </p>
+
+        {#if $app.ai.byok}
+          <div class="ai-subconfig">
+            {#if isByokIncomplete}
+              <div class="ai-incomplete-banner" role="status">
+                設定未完了：{isByokKeyMissing
+                  ? 'API キーを入力してください'
+                  : 'モデルを選択してください'}
+              </div>
+            {/if}
+
+            <label class="ai-field">
+              <span>プロバイダー</span>
+              <select
+                value={$app.ai.byokProvider ?? 'gemini'}
+                onchange={(e) => {
+                  const provider = e.currentTarget.value as ByokProvider;
+                  availableModels = [];
+                  modelsError = null;
+                  lastFetchedKey = '';
+                  app.setAiSettings({
+                    ...$app.ai,
+                    byokProvider: provider,
+                    byokModel: '',
+                    byokThinking: '',
+                  });
+                  if (($app.ai.byokApiKey ?? '').trim()) {
+                    void loadModels(provider, $app.ai.byokApiKey ?? '');
+                  }
+                }}
+              >
+                <option value="gemini">Google Gemini</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic Claude</option>
+              </select>
+            </label>
+
+            <label class="ai-field">
+              <span>API キー</span>
+              <input
+                type="password"
+                class:is-incomplete={isByokKeyMissing}
+                value={$app.ai.byokApiKey ?? ''}
+                placeholder="API キーを入力"
+                onchange={(e) => {
+                  const key = e.currentTarget.value.trim();
+                  lastFetchedKey = '';
+                  app.setAiSettings({ ...$app.ai, byokApiKey: key });
+                  if (key) {
+                    void loadModels($app.ai.byokProvider ?? 'gemini', key);
+                  } else {
+                    availableModels = [];
+                    modelsError = null;
+                  }
+                }}
+              />
+            </label>
+
+            <div class="ai-field">
+              <div class="ai-model-header">
+                <span>モデル</span>
+                <button
+                  type="button"
+                  class="small"
+                  disabled={modelsLoading || !($app.ai.byokApiKey ?? '').trim()}
+                  onclick={() =>
+                    loadModels($app.ai.byokProvider ?? 'gemini', $app.ai.byokApiKey ?? '')}
+                >
+                  {modelsLoading ? '取得中…' : '利用可能なモデルを取得'}
+                </button>
+              </div>
+              {#if availableModels.length > 0}
+                <select
+                  aria-label="取得済みモデル"
+                  class:is-incomplete={isByokModelMissing}
+                  value={$app.ai.byokModel ?? ''}
+                  onchange={(e) => {
+                    const modelId = e.currentTarget.value;
+                    const info = availableModels.find((m) => m.id === modelId);
+                    app.setAiSettings({
+                      ...$app.ai,
+                      byokModel: modelId,
+                      byokThinking: info?.supportsThinking ? ($app.ai.byokThinking ?? '') : '',
+                    });
+                  }}
+                >
+                  <option value="">-- モデルを選択してください --</option>
+                  {#each availableModels as m}
+                    <option value={m.id}>
+                      {m.label && m.label !== m.id ? `${m.label} (${m.id})` : m.id}
+                    </option>
+                  {/each}
+                </select>
+              {:else}
+                <select
+                  aria-label="取得済みモデル"
+                  disabled
+                  class:is-incomplete={isByokModelMissing}
+                >
+                  <option value="">
+                    {($app.ai.byokModel ?? '').trim()
+                      ? $app.ai.byokModel
+                      : '-- 先に「利用可能なモデルを取得」を押してください --'}
+                  </option>
+                </select>
+              {/if}
+              {#if modelsError}
+                <p class="ai-model-error" role="alert">{modelsError}</p>
+              {/if}
+            </div>
+
+            {#if selectedModelInfo?.supportsThinking}
+              <label class="ai-field">
+                <span>Think レベル</span>
+                <select
+                  aria-label="Think レベル"
+                  value={$app.ai.byokThinking ?? ''}
+                  onchange={(e) =>
+                    app.setAiSettings({
+                      ...$app.ai,
+                      byokThinking: e.currentTarget.value as ByokThinkingLevel,
+                    })}
+                >
+                  <option value="">指定しない（モデル既定）</option>
+                  <option value="minimal">minimal</option>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                </select>
+              </label>
+            {/if}
+          </div>
+        {/if}
+      </div>
+
+      <div class="setting-item">
+        <label class="toggle-row">
+          <input
+            type="checkbox"
+            checked={$app.ai.mcp}
+            onchange={(e) =>
+              app.setAiSettings({ ...$app.ai, mcp: e.currentTarget.checked })}
+          />
+          <span class="setting-field-label">ローカル MCP サーバー案内を表示</span>
+        </label>
+        <p class="setting-description">
+          Claude Desktop や Cursor などの MCP クライアントからローカルの JSON ファイルを直接読み書きする設定例を表示します。
+        </p>
+
+        {#if $app.ai.mcp}
+          <div class="ai-subconfig">
+            <div class="small muted">提供ツール: list_places / search_items / check_expiring / apply_patch</div>
+            <pre class="mcp-snippet"><code>{JSON.stringify(
+  {
+    mcpServers: {
+      arekoko: {
+        command: 'node',
+        args: ['mcp/server.mjs', '/path/to/your/arekoko.json'],
+      },
+    },
+  },
+  null,
+  2,
+)}</code></pre>
+          </div>
+        {/if}
       </div>
     </section>
 
@@ -455,5 +755,96 @@
   .ai-spec-link {
     color: var(--accent);
     text-decoration: underline;
+  }
+
+  .warn-days-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .warn-days-input {
+    width: 84px;
+    min-height: var(--touch);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch);
+    cursor: pointer;
+  }
+
+  .ai-subconfig {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    background: var(--surface-2);
+  }
+
+  .ai-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: var(--font-size-small);
+    color: var(--text-muted);
+  }
+
+  .ai-field input,
+  .ai-field select {
+    min-height: var(--touch);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  .mcp-snippet {
+    margin: 0;
+    padding: var(--space-2);
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    background: var(--bg);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+
+  .ai-model-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .ai-model-error {
+    margin: 0;
+    font-size: var(--font-size-small);
+    color: var(--danger);
+  }
+
+  .ai-incomplete-banner {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--warning);
+    border-radius: var(--radius-small);
+    background: var(--warning-soft);
+    color: var(--warning);
+    font-size: var(--font-size-small);
+    font-weight: 600;
+  }
+
+  .ai-field input.is-incomplete,
+  .ai-field select.is-incomplete {
+    border-color: var(--warning);
   }
 </style>

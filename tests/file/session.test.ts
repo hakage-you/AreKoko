@@ -369,6 +369,28 @@ describe('DocumentSession', () => {
     expect(backend.writeCount).toBe(1);
   });
 
+  it('未編集のまま attach → save()（見本や無変更文書の名前を付けて保存）でも必ずファイルに書き込まれる', async () => {
+    const doc1 = createSampleDocument();
+    const timers = new FakeTimers();
+    const session = new DocumentSession({
+      backend: null,
+      doc: doc1,
+      baseline: null,
+      autosave: true,
+      timers,
+    });
+
+    const newBackend = new FakeBackend('', 2000);
+    session.attach(newBackend, { lastModified: 2000 });
+    await session.save();
+
+    expect(newBackend.writeCount).toBe(1);
+    expect(newBackend.text.length).toBeGreaterThan(0);
+    expect(JSON.parse(newBackend.text).schemaVersion).toBe(doc1.schemaVersion);
+    expect(session.status).toBe('saved');
+    expect(session.dirty).toBe(false);
+  });
+
   it('canOverwrite false → 自動保存しない、save() で write が呼ばれる、stat の確認はしない', async () => {
     const doc1 = createSampleDocument();
     const backend = new FakeBackend(serializeDocument(doc1), 1000);

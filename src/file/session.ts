@@ -24,7 +24,7 @@ export const AUTOSAVE_DELAY_MS = 1000;
 export class DocumentSession {
   private _backend: FileBackend | null;
   private _doc: ArekokoDocument;
-  private _lastSavedDoc: ArekokoDocument;
+  private _lastSavedDoc: ArekokoDocument | null;
   private _baseline: FileStat | null;
   private _autosave: boolean;
   private _userAutosave: boolean;
@@ -196,22 +196,20 @@ export class DocumentSession {
 
   /**
    * 保存先を付け替える（別の名前で保存の後、conflict 解除）。
+   * 新しい保存先にはまだ一度も書き込んでいないため、未保存扱いとする。
    */
   attach(backend: FileBackend, baseline: FileStat): void {
     this._clearTimer();
     this._backend = backend;
     this._baseline = baseline;
+    this._lastSavedDoc = null;
     this._autosave = this._userAutosave;
 
-    if (this._doc === this._lastSavedDoc) {
-      this._status = 'saved';
+    if (this._canAutosave()) {
+      this._status = 'pending';
+      this._scheduleTimer();
     } else {
-      if (this._canAutosave()) {
-        this._status = 'pending';
-        this._scheduleTimer();
-      } else {
-        this._status = 'dirty';
-      }
+      this._status = 'dirty';
     }
     this._notify();
   }

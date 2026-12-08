@@ -44,7 +44,7 @@ test('SC-08 タグを作ってモノに付け、絞り込み、消す', async ({
   await test.step('SC-08-4 絞り込みでタグ「電源まわり」 → 延長コードだけ', async () => {
     await page.getByRole('button', { name: '詳細を閉じる' }).click();
     await page.getByRole('searchbox', { name: '検索キーワード' }).fill('');
-    await page.getByRole('button', { name: '＋タグ' }).click();
+    await page.getByRole('button', { name: '▼タグ' }).click();
     await picker.getByRole('searchbox', { name: 'タグを検索' }).fill('電源まわり');
     await picker.getByRole('button', { name: '電源まわり', exact: true }).click();
     await expect(itemRows(page)).toHaveCount(1);
@@ -53,8 +53,7 @@ test('SC-08 タグを作ってモノに付け、絞り込み、消す', async ({
 
   await test.step('SC-08-5 管理画面でタグ「電源まわり」を消す → 確認に付いている件数（1件）', async () => {
     await page.getByRole('button', { name: '管理', exact: true }).click();
-    const row = page.locator('.row-item').filter({ hasText: '電源まわり' });
-    await row.getByRole('button', { name: '削除', exact: true }).click();
+    await page.getByRole('button', { name: 'タグ「電源まわり」を削除' }).click();
     await expect(dialog(page)).toBeVisible();
     const s = await snapshot(page);
     expect(s.dialog?.kind).toBe('confirm');

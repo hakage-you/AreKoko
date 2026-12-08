@@ -151,14 +151,14 @@ export async function expectHealthy(page: Page): Promise<void> {
 
 /** 今出ている図（クウカン編集かクウカンビュー）。 */
 export function canvas(page: Page): Locator {
-  return page.locator('svg[aria-label="クウカンの図"], svg[aria-label="クウカンビューの図"]');
+  return page.locator('svg[aria-label="クウカンの図"], svg[aria-label="クウカンビューの図"], svg[aria-label="クウカンのかたち"]');
 }
 
 /** 図の比率の座標（0〜10000）を、画面の座標にする（S7）。 */
 export async function canvasPoint(page: Page, p: Point): Promise<{ x: number; y: number }> {
   await expect(canvas(page)).toBeVisible();
   return page.evaluate(([x, y]) => {
-    const svg = document.querySelector<SVGSVGElement>('svg[aria-label="クウカンの図"], svg[aria-label="クウカンビューの図"]')!;
+    const svg = document.querySelector<SVGSVGElement>('svg[aria-label="クウカンの図"], svg[aria-label="クウカンビューの図"], svg[aria-label="クウカンのかたち"]')!;
     const s = globalThis.arekokoMemory.store!.state;
     let doc = s.doc;
     let kuukan: string | undefined;

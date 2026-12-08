@@ -448,4 +448,35 @@ describe('AppStore', () => {
     store.setScreen('settings');
     expect(screens).toEqual(['start', 'kuukans']);
   });
+
+  it('setDefaultWarnDays / saveSearchPreset / deleteSearchPreset / openAttentionInSearch', async () => {
+    let saved: import('../../src/file/settings').AppSettings = { autosave: true };
+    const { deps } = createTestDeps({
+      loadSettings: () => saved,
+      saveSettings: (s) => {
+        saved = s;
+      },
+    });
+    const store = new AppStore(deps);
+    await store.newDocument();
+
+    store.setDefaultWarnDays(60);
+    expect(store.state.defaultWarnDays).toBe(60);
+    expect(saved.defaultWarnDays).toBe(60);
+
+    store.saveSearchPreset('期限近い', { expiry: 'expired-or-soon', sort: 'expiry-asc' });
+    expect(store.state.searchPresets).toHaveLength(1);
+    const presetId = store.state.searchPresets[0]!.id;
+    expect(saved.searchPresets).toHaveLength(1);
+
+    store.deleteSearchPreset(presetId);
+    expect(store.state.searchPresets).toHaveLength(0);
+
+    store.openAttentionInSearch('expiring');
+    expect(store.state.screen).toBe('search');
+    expect(store.state.query).toEqual({ expiry: 'expired-or-soon', sort: 'expiry-asc' });
+
+    store.openAttentionInSearch('low');
+    expect(store.state.query).toEqual({ stock: 'low', sort: 'qty-asc' });
+  });
 });

@@ -25,7 +25,8 @@ async function reachConflict(page: Page): Promise<void> {
     await addToUnset(page, 'メモ1');
     await waitSaved(page);
     expect(names((await readFile(page)).text)).toContain('メモ1');
-    await expect(page.getByText('保存済み')).toBeVisible();
+    expect((await snapshot(page)).saveStatus).toBe('saved');
+    await expect(page.getByText('保存待ち…')).toBeHidden();
   });
 
   await test.step('SC-07-2 外でファイルが変わった後に「メモ2」を追加 → 書かれず、外での変更を知らせ、3つから選ぶ', async () => {

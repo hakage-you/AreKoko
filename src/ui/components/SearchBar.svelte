@@ -1,6 +1,11 @@
 <script lang="ts">
   import { getApp } from '../context';
-  import { isEmptyQuery, suggest } from '../../search/search';
+  import {
+    isEmptyQuery,
+    suggest,
+    type ExpiryFilter,
+    type StockFilter,
+  } from '../../search/search';
   import { displayName, formatPlacePath } from '../../core/places';
   import type { Category, Id, Tag } from '../../core/types';
   import CategoryPicker from './CategoryPicker.svelte';
@@ -35,8 +40,36 @@
     if ($app.query.place !== undefined) count += 1;
     if ($app.query.unsetOnly) count += 1;
     if ($app.query.storageOnly) count += 1;
+    if ($app.query.expiry !== undefined) count += 1;
+    if ($app.query.stock !== undefined) count += 1;
     return count;
   });
+
+  const EXPIRY_LABELS: Record<ExpiryFilter, string> = {
+    expired: '期限切れ',
+    'expired-or-soon': '切れ・間近',
+    'has-expiry': '期限あり',
+  };
+
+  const STOCK_LABELS: Record<StockFilter, string> = {
+    low: '要補充',
+    zero: '在庫0',
+    managed: '消耗品のみ',
+  };
+
+  function setExpiryFilter(val: ExpiryFilter | undefined): void {
+    const next = { ...$app.query };
+    if (val === undefined) delete next.expiry;
+    else next.expiry = val;
+    app.setQuery(next);
+  }
+
+  function setStockFilter(val: StockFilter | undefined): void {
+    const next = { ...$app.query };
+    if (val === undefined) delete next.stock;
+    else next.stock = val;
+    app.setQuery(next);
+  }
 
   function handleTextInput(e: Event): void {
     const target = e.currentTarget as HTMLInputElement;
@@ -283,6 +316,34 @@
             </button>
           </span>
         {/if}
+
+        {#if $app.query.expiry !== undefined}
+          <span class="chip accent filter-chip">
+            <span>期限: {EXPIRY_LABELS[$app.query.expiry]}</span>
+            <button
+              type="button"
+              class="chip-remove"
+              onclick={() => setExpiryFilter(undefined)}
+              aria-label="期限条件を解除"
+            >
+              ×
+            </button>
+          </span>
+        {/if}
+
+        {#if $app.query.stock !== undefined}
+          <span class="chip accent filter-chip">
+            <span>在庫: {STOCK_LABELS[$app.query.stock]}</span>
+            <button
+              type="button"
+              class="chip-remove"
+              onclick={() => setStockFilter(undefined)}
+              aria-label="在庫条件を解除"
+            >
+              ×
+            </button>
+          </span>
+        {/if}
       </div>
     </div>
 
@@ -348,6 +409,48 @@
         </button>
       {/if}
     </div>
+
+    {#if isFilterOpen}
+      <div class="stock-filters-panel">
+        <span class="filter-sub-group">
+          <span class="filter-hint">期限:</span>
+          {#each [
+            [undefined, 'すべて'],
+            ['expired', '期限切れ'],
+            ['expired-or-soon', '切れ・間近'],
+            ['has-expiry', '期限あり'],
+          ] as [val, label]}
+            <button
+              type="button"
+              class="filter-add-btn"
+              class:is-selected={$app.query.expiry === val}
+              onclick={() => setExpiryFilter(val as ExpiryFilter | undefined)}
+            >
+              {label}
+            </button>
+          {/each}
+        </span>
+
+        <span class="filter-sub-group">
+          <span class="filter-hint">在庫:</span>
+          {#each [
+            [undefined, 'すべて'],
+            ['low', '不足・要補充'],
+            ['zero', '在庫0'],
+            ['managed', '消耗品のみ'],
+          ] as [val, label]}
+            <button
+              type="button"
+              class="filter-add-btn"
+              class:is-selected={$app.query.stock === val}
+              onclick={() => setStockFilter(val as StockFilter | undefined)}
+            >
+              {label}
+            </button>
+          {/each}
+        </span>
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -497,7 +600,23 @@
   }
 
   .filter-toggle-btn {
-    display: none;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .filter-toggle-btn.is-active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  .stock-filters-panel {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    flex-wrap: wrap;
+    padding-top: var(--space-2);
+    border-top: 1px dashed var(--border);
   }
 
   .chips-area {
@@ -582,6 +701,20 @@
 
   .clear-btn:hover {
     color: var(--danger);
+  }
+
+  .filter-sub-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .filter-add-btn.is-selected {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
 
   @media (max-width: 767.98px) {

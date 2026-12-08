@@ -67,6 +67,24 @@ export interface Area {
   notices?: Notice[];
 }
 
+/** 期限。YYYY-MM-DD か YYYY-MM（年月のみ。その月の末日まで有効）。 */
+export type ExpiryDate = string;
+
+/** ロット。期限ごとの数量。 */
+export interface ItemLot {
+  expiresAt?: ExpiryDate;
+  qty?: number;
+}
+
+/** 消耗品としての個数管理の設定。 */
+export interface ItemStock {
+  managed: boolean;
+  /** 目標在庫数（目安）。これを下回ると要補充。 */
+  targetQty?: number;
+  /** 期限が近いとみなす日数（このモノだけの上書き）。 */
+  warnDays?: number;
+}
+
 export interface Item {
   id: Id;
   name: string;
@@ -76,6 +94,11 @@ export interface Item {
   tags: Id[];
   summary?: string;
   qty?: number;
+  /** 期限ごとのロット。期限を管理するときだけ持つ。数量を持つロットがあるとき qty は持たない。 */
+  lots?: ItemLot[];
+  stock?: ItemStock;
+  /** 期限が近いとみなす日数（このモノだけの上書き）。 */
+  warnDays?: number;
   /** ISO 8601 の日時。アプリが所属の層の項目を変えるたびに書く。 */
   updatedAt?: string;
   notices?: Notice[];

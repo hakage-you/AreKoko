@@ -74,7 +74,10 @@ ID が `00000000-0000-0000-0000-000000000000` のクウカンは「未設定」�
 | `category` | | カテゴリの ID。省略か `null` で未分類 |
 | `tags` | | タグの ID の配列。同じタグを2回入れない |
 | `summary` | | 概要（自由な文） |
-| `qty` | | 数量（0 以上の整数）。**分からなければ省略**（1 と書かない） |
+| `qty` | | 数量（0 以上の整数）。**分からなければ省略**（1 と書かない）。数量を持つ `lots` があるときは省略 |
+| `lots` | | 期限ごとの在庫（`[{"expiresAt":"2028-04","qty":3}]`）。期限は `YYYY-MM` か `YYYY-MM-DD` |
+| `stock` | | 消耗品としての個数管理（`{"managed":true,"targetQty":6,"warnDays":90}`） |
+| `warnDays` | | 何日前から期限が近いとみなすか（1 以上の整数。このモノだけの上書き） |
 | `updatedAt` | | アプリが書く。AI は書かなくてよい（既存のモノを直したら、消すか、今の日時を ISO 8601 で入れる） |
 
 ### カテゴリ（`membership.categories[]`）・タグ（`membership.tags[]`）
@@ -206,3 +209,20 @@ ID が `00000000-0000-0000-0000-000000000000` のクウカンは「未設定」�
 - 「棚の段1」のような置き場は、`areas` から `name` が「段1」で、`kuukan` が名前「棚」のクウカンの ID であるものを探します。
 - 部屋の中の家具（棚など）が収納になっていることがあります。そのときは、モノ「棚A1」を `owner` に持つクウカンがあり、その中のエリアが「段1」などです。
 - 見つからない、または迷うときは、未設定に置いて、利用者にアプリで置き場を決めてもらってください。
+
+## 差分パッチ形式（`patchVersion: 1`）
+
+既存の文書全体を書き換えずに、変更分だけをアプリの「AI で登録・更新」から取り込むための軽量 JSON 形式です。
+
+```json
+{
+  "patchVersion": 1,
+  "ops": [
+    { "id": "op-1", "kind": "add", "name": "ツナ缶", "place": "<置き場ID>", "categoryName": "缶詰", "tagNames": ["防災"], "lots": [{ "expiresAt": "2028-04", "qty": 3 }], "stock": { "managed": true, "targetQty": 3 }, "reason": "新規追加" },
+    { "id": "op-2", "kind": "add-lot", "targetItemId": "<既存モノID>", "targetName": "保存水", "expiresAt": "2028-06", "qty": 6, "reason": "別期限の買い足し" },
+    { "id": "op-3", "kind": "adjust-qty", "targetItemId": "<既存モノID>", "targetName": "単3電池", "delta": -2, "reason": "2本消費" },
+    { "id": "op-4", "kind": "move", "targetItemId": "<既存モノID>", "targetName": "懐中電灯", "toPlace": "<移動先ID>", "reason": "置き場変更" },
+    { "id": "op-5", "kind": "delete", "targetItemId": "<既存モノID>", "targetName": "古い薬", "reason": "処分" }
+  ]
+}
+```

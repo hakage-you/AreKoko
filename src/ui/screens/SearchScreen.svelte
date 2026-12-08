@@ -1,14 +1,71 @@
 <script lang="ts">
   import { getApp } from '../context';
-  import { searchItems } from '../../search/search';
+  import { searchItems, isEmptyQuery, type SearchSort } from '../../search/search';
+  import type { SearchPreset } from '../../file/settings';
   import SearchBar from '../components/SearchBar.svelte';
   import ItemTable from '../components/ItemTable.svelte';
   import BulkBar from '../components/BulkBar.svelte';
   import ItemDetail from '../components/ItemDetail.svelte';
+  import AiRegisterModal from '../components/AiRegisterModal.svelte';
+  import AiAskModal from '../components/AiAskModal.svelte';
 
   const app = getApp();
 
-  const results = $derived($app.doc ? searchItems($app.doc, $app.query) : []);
+  let aiRegisterOpen = $state(false);
+  let aiAskOpen = $state(false);
+
+  const results = $derived(
+    $app.doc
+      ? searchItems($app.doc, $app.query, { defaultWarnDays: $app.defaultWarnDays })
+      : [],
+  );
+
+  const hasStockOrExpiryItems = $derived(
+    Boolean(
+      $app.doc?.membership.items.some(
+        (it) => it.stock?.managed || (it.lots && it.lots.length > 0),
+      ),
+    ),
+  );
+
+  const showPresetBar = $derived(
+    hasStockOrExpiryItems ||
+      $app.searchPresets.length > 0 ||
+      !isEmptyQuery($app.query),
+  );
+
+  let savingPreset = $state(false);
+  let newPresetName = $state('');
+
+  function submitSavePreset(e: Event): void {
+    e.preventDefault();
+    if (!newPresetName.trim()) return;
+    app.saveSearchPreset(newPresetName, $app.query);
+    newPresetName = '';
+    savingPreset = false;
+  }
+
+  function applyBuiltinPreset(kind: 'all' | 'expiring' | 'low' | 'managed'): void {
+    if (kind === 'all') app.setQuery({});
+    else if (kind === 'expiring') app.setQuery({ expiry: 'expired-or-soon', sort: 'expiry-asc' });
+    else if (kind === 'low') app.setQuery({ stock: 'low', sort: 'qty-asc' });
+    else app.setQuery({ stock: 'managed', sort: 'expiry-asc' });
+  }
+
+  function applySavedPreset(preset: SearchPreset): void {
+    app.setQuery({ ...preset.query });
+  }
+
+  function handleSortChange(e: Event): void {
+    const sort = (e.currentTarget as HTMLSelectElement).value as SearchSort;
+    if (sort === 'default') {
+      const next = { ...$app.query };
+      delete next.sort;
+      app.setQuery(next);
+    } else {
+      app.setQuery({ ...$app.query, sort });
+    }
+  }
 
   function handleSelectAll(): void {
     const next = new Set($app.selection);
@@ -38,6 +95,99 @@
 <div class="search-screen">
   <div class="main-content">
     <SearchBar />
+
+    {#if showPresetBar}
+      <div class="preset-bar">
+        <span class="toolbar-label">プリセット:</span>
+        <div class="preset-chips">
+          {#if hasStockOrExpiryItems}
+            <button
+              type="button"
+              class="preset-chip"
+              class:active={isEmptyQuery($app.query) && ($app.query.sort ?? 'default') === 'default'}
+              onclick={() => applyBuiltinPreset('all')}
+            >
+              すべて
+            </button>
+            <button
+              type="button"
+              class="preset-chip"
+              class:active={$app.query.expiry === 'expired-or-soon'}
+              onclick={() => applyBuiltinPreset('expiring')}
+            >
+              期限切れ・間近
+            </button>
+            <button
+              type="button"
+              class="preset-chip"
+              class:active={$app.query.stock === 'low'}
+              onclick={() => applyBuiltinPreset('low')}
+            >
+              要補充
+            </button>
+            <button
+              type="button"
+              class="preset-chip"
+              class:active={$app.query.stock === 'managed' && !$app.query.expiry}
+              onclick={() => applyBuiltinPreset('managed')}
+            >
+              消耗品すべて
+            </button>
+          {/if}
+
+          {#each $app.searchPresets as preset (preset.id)}
+            <span class="preset-saved-wrap">
+              <button
+                type="button"
+                class="preset-chip"
+                onclick={() => applySavedPreset(preset)}
+              >
+                {preset.name}
+              </button>
+              <button
+                type="button"
+                class="preset-del"
+                aria-label="{preset.name}を削除"
+                onclick={() => app.deleteSearchPreset(preset.id)}
+              >
+                ×
+              </button>
+            </span>
+          {/each}
+
+          {#if !savingPreset}
+            <button
+              type="button"
+              class="ghost small preset-save-link"
+              onclick={() => (savingPreset = true)}
+            >
+              ＋ 今の条件を保存
+            </button>
+          {:else}
+            <form class="save-preset-form" onsubmit={submitSavePreset}>
+              <input
+                type="text"
+                bind:value={newPresetName}
+                placeholder="プリセット名…"
+                class="preset-name-input"
+                aria-label="プリセット名"
+              />
+              <button type="submit" class="small primary">保存</button>
+              <button
+                type="button"
+                class="small"
+                onclick={() => {
+                  savingPreset = false;
+                  newPresetName = '';
+                }}
+              >
+                取消
+              </button>
+            </form>
+          {/if}
+        </div>
+      </div>
+    {/if}
 
     <div class="toolbar">
       <div class="grouping-controls">
@@ -79,6 +229,20 @@
       </div>
 
       <div class="toolbar-actions">
+        <label class="sort-control">
+          <span class="toolbar-label">並び替え:</span>
+          <select
+            class="sort-select"
+            value={$app.query.sort ?? 'default'}
+            onchange={handleSortChange}
+          >
+            <option value="default">登録順</option>
+            <option value="expiry-asc">期限が近い順</option>
+            <option value="qty-asc">在庫が少ない順</option>
+            <option value="name">名前順</option>
+            <option value="updated-desc">更新が新しい順</option>
+          </select>
+        </label>
         <span class="count-label">{results.length}件</span>
         <button
           type="button"
@@ -95,6 +259,24 @@
             onclick={handleDeselectAll}
           >
             選択を外す
+          </button>
+        {/if}
+        {#if $app.ai.byok}
+          <button
+            type="button"
+            class="small"
+            onclick={() => (aiAskOpen = true)}
+          >
+            AI に相談
+          </button>
+        {/if}
+        {#if $app.ai.diffPatch || $app.ai.byok}
+          <button
+            type="button"
+            class="small"
+            onclick={() => (aiRegisterOpen = true)}
+          >
+            AI で登録・更新
           </button>
         {/if}
       </div>
@@ -121,6 +303,9 @@
       <ItemDetail id={$app.detail} onClose={() => app.showDetail(null)} />
     </aside>
   {/if}
+
+  <AiRegisterModal open={aiRegisterOpen} onclose={() => (aiRegisterOpen = false)} />
+  <AiAskModal open={aiAskOpen} onclose={() => (aiAskOpen = false)} />
 </div>
 
 <style>
@@ -215,6 +400,95 @@
     white-space: nowrap;
   }
 
+  .preset-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  .preset-chips {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+
+  .preset-chip {
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--font-size-small);
+    cursor: pointer;
+  }
+
+  .preset-chip.active {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+
+  .preset-saved-wrap {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .preset-del {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px 6px;
+    min-height: 32px;
+  }
+
+  .preset-save-link {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .save-preset-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .preset-name-input {
+    width: 140px;
+    min-height: 32px;
+    padding: 2px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--font-size-small);
+  }
+
+  .sort-control {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .sort-select {
+    min-height: 34px;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--font-size-small);
+  }
+
   .mobile-select-btn {
     display: none;
   }
@@ -269,7 +543,39 @@
     }
   }
 
+  @media (min-width: 1024px) {
+    .detail-backdrop {
+      display: none;
+    }
+
+    .detail-drawer {
+      position: static;
+      width: 380px;
+      flex: 0 0 380px;
+      box-shadow: none;
+      animation: none;
+    }
+  }
+
   @media (max-width: 767.98px) {
+    .preset-bar {
+      padding: var(--space-2);
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .preset-chips {
+      flex-wrap: nowrap;
+      white-space: nowrap;
+    }
+
+    .preset-chip,
+    .preset-saved-wrap,
+    .preset-save-link {
+      flex-shrink: 0;
+    }
+
     .toolbar {
       padding: var(--space-2);
     }

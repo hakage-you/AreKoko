@@ -1,10 +1,11 @@
 // モノの操作。詳細設計 8章、付録A.13。
 
-import type { Id, ArekokoDocument, Item } from '../types';
+import type { Id, ArekokoDocument, Item, ItemLot, ItemStock } from '../types';
 import { NIL_ID } from '../constants';
 import { getIndexes } from '../indexes';
 import { kuukanOfPlace, placeCandidates } from '../places';
 import { removeKuukan } from '../relocate';
+import { isValidExpiryDate, sortLots } from '../stock';
 import { OpError, touch, type OpContext, type OpResult, type Relocation } from './common';
 
 export function addItem(
@@ -16,6 +17,9 @@ export function addItem(
     tags?: Id[];
     summary?: string;
     qty?: number;
+    lots?: ItemLot[];
+    stock?: ItemStock;
+    warnDays?: number;
   },
   ctx: OpContext,
 ): OpResult {
@@ -27,6 +31,9 @@ export function addItem(
   }
 
   if (input.qty !== undefined && input.qty !== null) assertQty(input.qty);
+  if (input.lots !== undefined) assertLots(input.lots);
+  if (input.stock !== undefined) assertStock(input.stock);
+  if (input.warnDays !== undefined && input.warnDays !== null) assertWarnDays(input.warnDays);
 
   const category = input.category ?? null;
   if (category !== null && !indexes.categoryById.has(category)) {
@@ -58,8 +65,18 @@ export function addItem(
   if (input.summary !== undefined && input.summary !== null) {
     newItem.summary = input.summary;
   }
-  if (input.qty !== undefined && input.qty !== null) {
+  if (input.lots !== undefined && input.lots.length > 0) {
+    newItem.lots = sortLots(input.lots.map(l => ({ ...l })));
+  }
+  const hasLotQty = !!newItem.lots && newItem.lots.some(l => typeof l.qty === 'number');
+  if (!hasLotQty && input.qty !== undefined && input.qty !== null) {
     newItem.qty = input.qty;
+  }
+  if (input.stock !== undefined) {
+    newItem.stock = { ...input.stock };
+  }
+  if (input.warnDays !== undefined && input.warnDays !== null) {
+    newItem.warnDays = input.warnDays;
   }
 
   const newDoc: ArekokoDocument = {
@@ -84,10 +101,43 @@ function assertQty(qty: number): void {
   }
 }
 
+function assertWarnDays(days: number): void {
+  if (!Number.isInteger(days) || days < 1) {
+    throw new OpError('invalidInput', '警告日数は 1 以上の整数にしてください');
+  }
+}
+
+function assertLots(lots: readonly ItemLot[]): void {
+  for (const lot of lots) {
+    if (lot.expiresAt !== undefined && !isValidExpiryDate(lot.expiresAt)) {
+      throw new OpError('invalidInput', `期限の形式が正しくありません: ${lot.expiresAt}`);
+    }
+    if (lot.qty !== undefined) {
+      assertQty(lot.qty);
+    }
+  }
+}
+
+function assertStock(stock: ItemStock): void {
+  if (stock.targetQty !== undefined) {
+    assertQty(stock.targetQty);
+  }
+  if (stock.warnDays !== undefined) {
+    assertWarnDays(stock.warnDays);
+  }
+}
+
 export function updateItem(
   doc: ArekokoDocument,
   id: Id,
-  patch: { name?: string; summary?: string | null; qty?: number | null },
+  patch: {
+    name?: string;
+    summary?: string | null;
+    qty?: number | null;
+    lots?: ItemLot[] | null;
+    stock?: ItemStock | null;
+    warnDays?: number | null;
+  },
   ctx: OpContext,
 ): OpResult {
   const index = doc.membership.items.findIndex(item => item.id === id);
@@ -96,6 +146,9 @@ export function updateItem(
   }
 
   if (patch.qty !== undefined && patch.qty !== null) assertQty(patch.qty);
+  if (patch.lots !== undefined && patch.lots !== null) assertLots(patch.lots);
+  if (patch.stock !== undefined && patch.stock !== null) assertStock(patch.stock);
+  if (patch.warnDays !== undefined && patch.warnDays !== null) assertWarnDays(patch.warnDays);
 
   const current = doc.membership.items[index]!;
   const updated: Item = { ...current };
@@ -126,6 +179,46 @@ export function updateItem(
       }
     } else if (patch.qty !== current.qty) {
       updated.qty = patch.qty;
+      changed = true;
+    }
+  }
+
+  if (patch.lots !== undefined) {
+    if (patch.lots === null || patch.lots.length === 0) {
+      if ('lots' in updated) {
+        delete updated.lots;
+        changed = true;
+      }
+    } else {
+      const sorted = sortLots(patch.lots.map(l => ({ ...l })));
+      updated.lots = sorted;
+      if (sorted.some(l => typeof l.qty === 'number') && 'qty' in updated) {
+        delete updated.qty;
+      }
+      changed = true;
+    }
+  }
+
+  if (patch.stock !== undefined) {
+    if (patch.stock === null) {
+      if ('stock' in updated) {
+        delete updated.stock;
+        changed = true;
+      }
+    } else {
+      updated.stock = { ...patch.stock };
+      changed = true;
+    }
+  }
+
+  if (patch.warnDays !== undefined) {
+    if (patch.warnDays === null) {
+      if ('warnDays' in updated) {
+        delete updated.warnDays;
+        changed = true;
+      }
+    } else if (patch.warnDays !== current.warnDays) {
+      updated.warnDays = patch.warnDays;
       changed = true;
     }
   }
@@ -480,4 +573,179 @@ export function planDeleteItems(
   }
 
   return Array.from(relocMap.values());
+}
+
+function replaceItem(doc: ArekokoDocument, index: number, updated: Item): ArekokoDocument {
+  const newItems = [...doc.membership.items];
+  newItems[index] = updated;
+  return {
+    ...doc,
+    membership: {
+      ...doc.membership,
+      items: newItems,
+    },
+  };
+}
+
+/**
+ * モノの数量を増減する。複数ロット（数量あり）を持つ場合は最も古いロットから消費し、0 になったロットは自動削除する。
+ * 最後の在庫が 0 になってもモノ自体は「在庫 0（要補充）」として残す。
+ */
+export function adjustItemQty(
+  doc: ArekokoDocument,
+  id: Id,
+  delta: number,
+  opts: { lotIndex?: number } | undefined,
+  ctx: OpContext,
+): OpResult {
+  if (!Number.isInteger(delta)) {
+    throw new OpError('invalidInput', '増減数は整数にしてください');
+  }
+  const index = doc.membership.items.findIndex(item => item.id === id);
+  if (index === -1) {
+    throw new OpError('notFound', `モノが見つかりません: ${id}`);
+  }
+  if (delta === 0) {
+    return { doc, moved: [], created: [] };
+  }
+
+  const current = doc.membership.items[index]!;
+  const updated: Item = { ...current };
+  const hasLotQty = !!current.lots && current.lots.some(l => typeof l.qty === 'number');
+
+  if (hasLotQty && current.lots) {
+    const sorted = sortLots(current.lots.map(l => ({ ...l })));
+    if (delta < 0) {
+      let remain = Math.abs(delta);
+      const nextLots: ItemLot[] = [];
+      for (let i = 0; i < sorted.length; i++) {
+        const lot = sorted[i]!;
+        if (opts?.lotIndex !== undefined && i !== opts.lotIndex) {
+          if ((lot.qty ?? 0) > 0 || lot.qty === undefined) nextLots.push(lot);
+          continue;
+        }
+        const curQty = lot.qty ?? 0;
+        if (remain > 0 && curQty > 0) {
+          const take = Math.min(curQty, remain);
+          remain -= take;
+          const after = curQty - take;
+          if (after > 0) {
+            nextLots.push({ ...lot, qty: after });
+          }
+        } else if (curQty > 0 || lot.qty === undefined) {
+          nextLots.push(lot);
+        }
+      }
+      if (nextLots.length === 0) {
+        delete updated.lots;
+        updated.qty = 0;
+      } else {
+        updated.lots = nextLots;
+        delete updated.qty;
+      }
+    } else {
+      const targetIdx =
+        opts?.lotIndex !== undefined && opts.lotIndex >= 0 && opts.lotIndex < sorted.length
+          ? opts.lotIndex
+          : sorted.length - 1;
+      const target = sorted[targetIdx];
+      if (target) {
+        target.qty = (target.qty ?? 0) + delta;
+      }
+      updated.lots = sortLots(sorted);
+      delete updated.qty;
+    }
+  } else {
+    const cur = current.qty ?? 0;
+    const next = Math.max(0, cur + delta);
+    if (next === current.qty) {
+      return { doc, moved: [], created: [] };
+    }
+    updated.qty = next;
+  }
+
+  return {
+    doc: replaceItem(doc, index, touch(updated, ctx)),
+    moved: [],
+    created: [],
+  };
+}
+
+/**
+ * モノに期限ロットを追加する。同じ期限のロットが既にあり双方に数量がある場合は合算する。
+ */
+export function addItemLot(
+  doc: ArekokoDocument,
+  id: Id,
+  lot: ItemLot,
+  ctx: OpContext,
+): OpResult {
+  assertLots([lot]);
+  const index = doc.membership.items.findIndex(item => item.id === id);
+  if (index === -1) {
+    throw new OpError('notFound', `モノが見つかりません: ${id}`);
+  }
+
+  const current = doc.membership.items[index]!;
+  const lots = (current.lots ?? []).map(l => ({ ...l }));
+  const existing =
+    lot.expiresAt !== undefined
+      ? lots.find(l => l.expiresAt === lot.expiresAt && typeof l.qty === 'number')
+      : undefined;
+
+  if (existing && typeof lot.qty === 'number') {
+    existing.qty = (existing.qty ?? 0) + lot.qty;
+  } else {
+    lots.push({ ...lot });
+  }
+
+  const sorted = sortLots(lots);
+  const updated: Item = { ...current, lots: sorted };
+  if (sorted.some(l => typeof l.qty === 'number')) {
+    delete updated.qty;
+  }
+
+  return {
+    doc: replaceItem(doc, index, touch(updated, ctx)),
+    moved: [],
+    created: [],
+  };
+}
+
+/**
+ * モノの指定インデックスのロットを削除する。
+ */
+export function removeItemLot(
+  doc: ArekokoDocument,
+  id: Id,
+  lotIndex: number,
+  ctx: OpContext,
+): OpResult {
+  const index = doc.membership.items.findIndex(item => item.id === id);
+  if (index === -1) {
+    throw new OpError('notFound', `モノが見つかりません: ${id}`);
+  }
+
+  const current = doc.membership.items[index]!;
+  const lots = current.lots ?? [];
+  if (!Number.isInteger(lotIndex) || lotIndex < 0 || lotIndex >= lots.length) {
+    return { doc, moved: [], created: [] };
+  }
+
+  const nextLots = lots.filter((_, i) => i !== lotIndex).map(l => ({ ...l }));
+  const updated: Item = { ...current };
+  if (nextLots.length === 0) {
+    delete updated.lots;
+    if (updated.stock?.managed && typeof updated.qty !== 'number') {
+      updated.qty = 0;
+    }
+  } else {
+    updated.lots = nextLots;
+  }
+
+  return {
+    doc: replaceItem(doc, index, touch(updated, ctx)),
+    moved: [],
+    created: [],
+  };
 }
