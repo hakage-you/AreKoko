@@ -353,7 +353,11 @@
       </div>
     {/if}
   </div>
-  <AiRegisterModal open={aiRegisterOpen} onclose={() => (aiRegisterOpen = false)} />
+  <AiRegisterModal
+    open={aiRegisterOpen}
+    onclose={() => (aiRegisterOpen = false)}
+    defaultPlaceId={area ?? kuukan ?? undefined}
+  />
 
   {#snippet itemRow(item: Item, showPlaceChip: boolean)}
     {@const isFocus = $app.view?.focus === item.id}

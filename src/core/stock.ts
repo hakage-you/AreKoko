@@ -67,10 +67,12 @@ export function sortLots(lots: readonly ItemLot[]): ItemLot[] {
     .map(e => e.lot);
 }
 
-/** いちばん近い期限。期限を持つロットがなければ null。 */
+/** いちばん近い期限。期限を持つロットがなければ null（数量付きロットがあるときは残数 0 の空ロットを除外）。 */
 export function getEarliestExpiry(item: Item): ExpiryDate | null {
   if (!item.lots || item.lots.length === 0) return null;
+  const checkPositiveQty = hasLotQty(item);
   for (const lot of sortLots(item.lots)) {
+    if (checkPositiveQty && (lot.qty ?? 0) <= 0) continue;
     if (lot.expiresAt) return lot.expiresAt;
   }
   return null;

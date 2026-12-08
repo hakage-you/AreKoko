@@ -270,6 +270,57 @@ describe('ai/patch', () => {
       expect(bad.lots).toBeUndefined();
     }
   });
+
+  it('parsePatchText / applyPatchOps: 未登録 UUID のゴミカテゴリ・タグ生成を防ぎ、stock.warnDays をトップレベルへ統合する', () => {
+    const { doc, ctx, ids } = createPatchTestDoc();
+    const unknownUuid = '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b';
+    const raw = JSON.stringify({
+      patchVersion: 1,
+      ops: [
+        {
+          id: 'op-uuid',
+          kind: 'add',
+          name: 'UUID検証品',
+          place: ids.pantryId,
+          category: unknownUuid,
+          tags: [unknownUuid, '新規タグ'],
+          stock: { managed: true, targetQty: 3, warnDays: 45 },
+        },
+      ],
+    });
+    const parsed = parsePatchText(doc, raw);
+    expect(parsed.warnings.some((w) => w.includes('カテゴリ ID'))).toBe(true);
+    expect(parsed.warnings.some((w) => w.includes('タグ ID'))).toBe(true);
+    const op = parsed.ops[0]!;
+    expect(op.kind).toBe('add');
+    if (op.kind === 'add') {
+      expect(op.categoryName).toBeUndefined();
+      expect(op.tagNames).toEqual(['新規タグ']);
+      expect(op.warnDays).toBe(45);
+      expect(op.stock?.warnDays).toBeUndefined();
+    }
+    const applied = applyPatchOps(doc, parsed.ops, ctx);
+    expect(applied.doc.membership.categories.some((c) => c.name === unknownUuid)).toBe(false);
+    expect(applied.doc.membership.tags.some((t) => t.name === unknownUuid)).toBe(false);
+    expect(validateDocument(applied.doc)).toEqual([]);
+  });
+
+  it('defaultPlaceId を渡すとプロンプトの既定置き場になり、place 省略時に自動補完される', () => {
+    const { doc, ids } = createPatchTestDoc();
+    const prompt = buildExternalAiPrompt(doc, new Date(2026, 11, 8), undefined, ids.pantryId);
+    expect(prompt).toContain(`パントリー [${ids.pantryId}]`);
+    expect(prompt).toContain('既定の置き場');
+
+    const parsed = parsePatchText(
+      doc,
+      JSON.stringify({ patchVersion: 1, ops: [{ kind: 'add', name: '塩' }] }),
+      ids.pantryId,
+    );
+    expect(parsed.ops[0]?.kind).toBe('add');
+    if (parsed.ops[0]?.kind === 'add') {
+      expect(parsed.ops[0].place).toBe(ids.pantryId);
+    }
+  });
 });
 
 describe('ai/byok', () => {

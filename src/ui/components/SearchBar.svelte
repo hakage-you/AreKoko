@@ -435,7 +435,7 @@
           <span class="filter-hint">在庫:</span>
           {#each [
             [undefined, 'すべて'],
-            ['low', '不足・要補充'],
+            ['low', '要補充'],
             ['zero', '在庫0'],
             ['managed', '消耗品のみ'],
           ] as [val, label]}

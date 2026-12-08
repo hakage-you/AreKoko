@@ -104,7 +104,11 @@ export interface AppState {
   canRedo: boolean;
   highlights: ReadonlySet<Id>;
   dialog: Dialog | null;
-  toast: { kind: 'info' | 'error'; text: string } | null;
+  toast: {
+    kind: 'info' | 'error';
+    text: string;
+    action?: { label: string; onClick: () => void };
+  } | null;
   query: SearchQuery;
   grouping: Grouping;
   detail: Id | null;
@@ -580,8 +584,19 @@ export class AppStore {
     this.updateState({ dialog: null });
   }
 
-  showToast(kind: 'info' | 'error', text: string): void {
-    this.updateState({ toast: { kind, text } });
+  showToast(
+    kind: 'info' | 'error',
+    text: string,
+    action?: { label: string; onClick: () => void },
+  ): void {
+    this.updateState({ toast: { kind, text, ...(action ? { action } : {}) } });
+  }
+
+  setHighlights(ids: readonly Id[]): void {
+    if (!this._state.doc) return;
+    const exists = new Set(this._state.doc.membership.items.map((it) => it.id));
+    const filtered = new Set(ids.filter((id) => exists.has(id)));
+    this.updateState({ highlights: filtered });
   }
 
   dismissToast(): void {

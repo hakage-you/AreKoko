@@ -221,6 +221,18 @@ export function updateItem(
       updated.warnDays = patch.warnDays;
       changed = true;
     }
+    // 互換フィールド item.stock.warnDays が残っていると上書き・解除が効かなくなるため必ず掃除する
+    if (updated.stock && 'warnDays' in updated.stock) {
+      const { warnDays: _drop, ...restStock } = updated.stock;
+      updated.stock = restStock;
+      changed = true;
+    }
+  }
+
+  // スキーマ排他制約: ロットに数量があるときは item.qty を共存させない
+  if (updated.lots?.some(l => typeof l.qty === 'number') && 'qty' in updated) {
+    delete updated.qty;
+    changed = true;
   }
 
   if (changed) {
@@ -612,8 +624,12 @@ export function adjustItemQty(
   const current = doc.membership.items[index]!;
   const updated: Item = { ...current };
   const hasLotQty = !!current.lots && current.lots.some(l => typeof l.qty === 'number');
+  const useLots =
+    !!current.lots &&
+    current.lots.length > 0 &&
+    (hasLotQty || Boolean(current.stock?.managed) || opts?.lotIndex !== undefined);
 
-  if (hasLotQty && current.lots) {
+  if (useLots && current.lots) {
     const sorted = sortLots(current.lots.map(l => ({ ...l })));
     if (delta < 0) {
       let remain = Math.abs(delta);
@@ -727,12 +743,12 @@ export function removeItemLot(
   }
 
   const current = doc.membership.items[index]!;
-  const lots = current.lots ?? [];
-  if (!Number.isInteger(lotIndex) || lotIndex < 0 || lotIndex >= lots.length) {
+  const sortedLots = sortLots(current.lots ?? []);
+  if (!Number.isInteger(lotIndex) || lotIndex < 0 || lotIndex >= sortedLots.length) {
     return { doc, moved: [], created: [] };
   }
 
-  const nextLots = lots.filter((_, i) => i !== lotIndex).map(l => ({ ...l }));
+  const nextLots = sortedLots.filter((_, i) => i !== lotIndex).map(l => ({ ...l }));
   const updated: Item = { ...current };
   if (nextLots.length === 0) {
     delete updated.lots;

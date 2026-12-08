@@ -39,7 +39,28 @@ export interface ByokModelInfo {
   supportsThinking?: boolean;
 }
 
-export const ASK_MAX_ITEMS = 120;
+export const ASK_MAX_ITEMS = 300;
+
+function extractProviderErrorDetail(body: string): string {
+  const trimmed = body.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      error?: { message?: string } | string;
+      message?: string;
+    };
+    const msg =
+      (typeof parsed.error === 'object' && parsed.error?.message) ||
+      (typeof parsed.error === 'string' && parsed.error) ||
+      parsed.message;
+    if (typeof msg === 'string' && msg.trim()) {
+      return msg.trim().slice(0, 300);
+    }
+  } catch {
+    // 非 JSON は先頭のみ抜粋
+  }
+  return trimmed.slice(0, 200);
+}
 
 function formatProviderHttpError(
   providerLabel: string,
@@ -52,7 +73,11 @@ function formatProviderHttpError(
   if (status === 429) {
     return `${providerLabel} の利用上限（レート制限）に達しました (429)。少し時間をおいて再試行してください。`;
   }
-  return `${providerLabel} API エラー (${status}): ${body}`;
+  const detail = extractProviderErrorDetail(body);
+  if (status === 401 || status === 403) {
+    return `${providerLabel} の認証に失敗しました (${status})。設定画面で API キーと権限を確認してください。${detail ? `（${detail}）` : ''}`;
+  }
+  return `${providerLabel} API エラー (${status})${detail ? `: ${detail}` : ''}`;
 }
 
 export async function fetchAvailableModels(
@@ -131,6 +156,10 @@ export async function fetchAvailableModels(
       'sora',
       'babbage',
       'davinci',
+      'instruct',
+      'codex',
+      'computer-use',
+      'search',
     ];
     const chatIds = allIds.filter((id) => {
       const lower = id.toLowerCase();
@@ -295,10 +324,15 @@ async function invokeTextProvider(
 export async function callByokForPatch(
   doc: ArekokoDocument,
   config: ByokConfig,
-  input: { text: string; images?: ImageAttachment[] },
+  input: { text: string; images?: ImageAttachment[]; defaultPlaceId?: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<ParsedPatchResult> {
-  const basePrompt = buildExternalAiPrompt(doc);
+  const basePrompt = buildExternalAiPrompt(
+    doc,
+    new Date(),
+    input.text,
+    input.defaultPlaceId,
+  );
   const fullPrompt = `${basePrompt}\n\n【ユーザーからの入力メモ】\n${input.text.trim() || '（添付画像から読み取ってください）'}`;
   const raw = await invokeTextProvider(
     config,
@@ -307,7 +341,7 @@ export async function callByokForPatch(
     true,
     fetchImpl,
   );
-  return parsePatchText(doc, raw);
+  return parsePatchText(doc, raw, input.defaultPlaceId);
 }
 
 /**
@@ -324,7 +358,19 @@ export async function callByokForAsk(
   const warnDays = opts?.defaultWarnDays;
   const summary = summarizeAttention(doc.membership.items, warnDays, now);
 
-  const itemLines = doc.membership.items.slice(0, ASK_MAX_ITEMS).map((it) => {
+  // 期限切れ → 期限間近 → 要補充 → 消耗品・期限管理中 → その他の優先順で並べてから上限件数で切る
+  const priorityOf = (it: ArekokoDocument['membership']['items'][number]): number => {
+    const exp = getExpiryStatus(it, warnDays, now);
+    let score = 0;
+    if (exp === 'expired') score += 100;
+    else if (exp === 'soon') score += 80;
+    if (isStockLow(it)) score += 60;
+    if (it.stock?.managed || (it.lots && it.lots.length > 0)) score += 20;
+    return score;
+  };
+  const prioritized = [...doc.membership.items].sort((a, b) => priorityOf(b) - priorityOf(a));
+
+  const itemLines = prioritized.slice(0, ASK_MAX_ITEMS).map((it) => {
     const place = formatPlacePath(doc, it.place) || '未設定';
     const qty = getTotalQty(it);
     const earliest = getEarliestExpiry(it);

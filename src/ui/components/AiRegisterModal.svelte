@@ -18,9 +18,10 @@
   interface Props {
     open: boolean;
     onclose: () => void;
+    defaultPlaceId?: Id;
   }
 
-  let { open, onclose }: Props = $props();
+  let { open, onclose, defaultPlaceId }: Props = $props();
 
   type Mode = 'external' | 'byok';
 
@@ -75,10 +76,19 @@
   }
 
   function handleClose() {
+    if (loading) return;
     resetPreview();
     copied = false;
     copyError = null;
     onclose();
+  }
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (!open || loading) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handleClose();
+    }
   }
 
   function setParsedResult(result: ParsedPatchResult) {
@@ -109,7 +119,7 @@
     if (!doc) return;
     copyError = null;
     try {
-      const promptText = buildExternalAiPrompt(doc);
+      const promptText = buildExternalAiPrompt(doc, new Date(), undefined, defaultPlaceId);
       await navigator.clipboard.writeText(promptText);
       copied = true;
       setTimeout(() => {
@@ -123,7 +133,7 @@
   function handleParsePaste() {
     if (!doc) return;
     apiError = null;
-    const result = parsePatchText(doc, pasteText);
+    const result = parsePatchText(doc, pasteText, defaultPlaceId);
     setParsedResult(result);
   }
 
@@ -152,6 +162,9 @@
       canvas.height = targetH;
       const ctx = canvas.getContext('2d');
       if (!ctx) return { mimeType: fallbackMime, base64: fallbackBase64 };
+      // 透過 PNG / WebP を JPEG 変換したときに背景が黒潰れするのを防ぐ
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetW, targetH);
       ctx.drawImage(img, 0, 0, targetW, targetH);
       const outUrl = canvas.toDataURL('image/jpeg', 0.85);
       const outComma = outUrl.indexOf(',');
@@ -199,7 +212,7 @@
           model: aiSettings.byokModel || undefined,
           thinkingLevel: aiSettings.byokThinking || undefined,
         },
-        { text: byokText, images },
+        { text: byokText, images, defaultPlaceId },
       );
       setParsedResult(result);
     } catch (err) {
@@ -230,6 +243,42 @@
 
   const selectedOps = $derived(ops.filter((op) => selectedIds[op.id]));
 
+  const providerLabel = $derived.by(() => {
+    switch (aiSettings.byokProvider ?? 'gemini') {
+      case 'openai':
+        return 'OpenAI';
+      case 'anthropic':
+        return 'Anthropic Claude';
+      default:
+        return 'Google Gemini';
+    }
+  });
+
+  const activeModelSummary = $derived.by(() => {
+    const model = (aiSettings.byokModel ?? '').trim();
+    if (!model) return '';
+    const think = (aiSettings.byokThinking ?? '').trim();
+    return `${providerLabel} / ${model}${think ? ` (Think: ${think})` : ''}`;
+  });
+
+  function isNewCategoryName(d: ArekokoDocument, name: string): boolean {
+    const clean = name.trim().toLowerCase();
+    return !d.membership.categories.some(
+      (c) => c.id === name.trim() || c.name.trim().toLowerCase() === clean,
+    );
+  }
+
+  function isNewTagName(d: ArekokoDocument, name: string): boolean {
+    const clean = name.trim().toLowerCase();
+    return !d.membership.tags.some(
+      (t) => t.id === name.trim() || t.name.trim().toLowerCase() === clean,
+    );
+  }
+
+  function isStorageItem(d: ArekokoDocument, itemId: Id): boolean {
+    return d.membership.kuukans.some((k) => k.owner === itemId);
+  }
+
   function kindLabel(kind: PatchOp['kind']): string {
     switch (kind) {
       case 'add':
@@ -249,42 +298,53 @@
     if (selectedOps.length === 0) return;
     apiError = null;
 
-    // 編集フォームで変更された期限を正規化・検証する
+    // 編集フォームで変更された内容を正規化・検証する
     const normalizedOps: PatchOp[] = [];
     for (const op of selectedOps) {
-      if (op.kind === 'add' && op.lots && op.lots.length > 0) {
-        const nextLots: ItemLot[] = [];
-        for (const lot of op.lots) {
-          const rawExp = lot.expiresAt?.trim() ?? '';
-          if (rawExp) {
-            const norm = normalizeExpiryDate(rawExp);
-            if (!norm) {
-              apiError = `「${op.name}」の期限「${rawExp}」は YYYY-MM または YYYY-MM-DD 形式で入力してください。`;
-              return;
-            }
-            nextLots.push({
-              expiresAt: norm,
-              ...(typeof lot.qty === 'number' ? { qty: lot.qty } : {}),
-            });
-          } else if (typeof lot.qty === 'number') {
-            nextLots.push({ qty: lot.qty });
-          }
+      if (op.kind === 'add') {
+        const cleanName = op.name.trim();
+        if (!cleanName) {
+          apiError = '追加するモノの名前を入力してください。';
+          return;
         }
-        const hasAnyExpiry = nextLots.some((l) => Boolean(l.expiresAt));
-        if (hasAnyExpiry) {
-          const hasLotQty = nextLots.some((l) => typeof l.qty === 'number');
-          normalizedOps.push({
-            ...op,
-            lots: nextLots,
-            ...(hasLotQty ? { qty: undefined } : {}),
-          });
+        if (op.lots && op.lots.length > 0) {
+          const nextLots: ItemLot[] = [];
+          for (const lot of op.lots) {
+            const rawExp = lot.expiresAt?.trim() ?? '';
+            if (rawExp) {
+              const norm = normalizeExpiryDate(rawExp);
+              if (!norm) {
+                apiError = `「${cleanName}」の期限「${rawExp}」は YYYY-MM または YYYY-MM-DD 形式で入力してください。`;
+                return;
+              }
+              nextLots.push({
+                expiresAt: norm,
+                ...(typeof lot.qty === 'number' ? { qty: lot.qty } : {}),
+              });
+            } else if (typeof lot.qty === 'number') {
+              nextLots.push({ qty: lot.qty });
+            }
+          }
+          const hasAnyExpiry = nextLots.some((l) => Boolean(l.expiresAt));
+          if (hasAnyExpiry) {
+            const hasLotQty = nextLots.some((l) => typeof l.qty === 'number');
+            normalizedOps.push({
+              ...op,
+              name: cleanName,
+              lots: nextLots,
+              ...(hasLotQty ? { qty: undefined } : {}),
+            });
+          } else {
+            const fallbackQty = nextLots.reduce((s, l) => s + (l.qty ?? 0), 0);
+            normalizedOps.push({
+              ...op,
+              name: cleanName,
+              lots: undefined,
+              ...(fallbackQty > 0 ? { qty: fallbackQty } : {}),
+            });
+          }
         } else {
-          const fallbackQty = nextLots.reduce((s, l) => s + (l.qty ?? 0), 0);
-          normalizedOps.push({
-            ...op,
-            lots: undefined,
-            ...(fallbackQty > 0 ? { qty: fallbackQty } : {}),
-          });
+          normalizedOps.push({ ...op, name: cleanName });
         }
       } else if (op.kind === 'add-lot') {
         const norm = normalizeExpiryDate(op.expiresAt);
@@ -293,16 +353,45 @@
           return;
         }
         normalizedOps.push({ ...op, expiresAt: norm });
+      } else if (op.kind === 'adjust-qty') {
+        if (!Number.isInteger(op.delta) || op.delta === 0) {
+          apiError = `「${op.targetName}」の増減数は 0 以外の整数を指定してください。`;
+          return;
+        }
+        normalizedOps.push(op);
+      } else if (op.kind === 'move') {
+        if (!op.toPlace || op.toPlace === NIL_ID) {
+          apiError = `「${op.targetName}」の移動先を「編集」から選択してください。`;
+          return;
+        }
+        normalizedOps.push(op);
       } else {
         normalizedOps.push(op);
       }
     }
 
     const count = normalizedOps.length;
-    const res = app.apply((d, ctx) => applyPatchOps(d, normalizedOps, ctx));
-    if (res) {
-      app.showToast('info', `AIの差分を ${count} 件適用しました`);
-      handleClose();
+    try {
+      const res = app.apply((d, ctx) => applyPatchOps(d, normalizedOps, ctx));
+      if (res) {
+        const affectedIds: Id[] = [...res.created];
+        for (const op of normalizedOps) {
+          if (op.kind !== 'add' && op.kind !== 'delete') {
+            affectedIds.push(op.targetItemId);
+          }
+        }
+        app.setHighlights(affectedIds);
+        pasteText = '';
+        byokText = '';
+        images = [];
+        app.showToast('info', `AIの差分を ${count} 件適用しました`, {
+          label: '元に戻す',
+          onClick: () => app.undo(),
+        });
+        handleClose();
+      }
+    } catch (err) {
+      apiError = err instanceof Error ? err.message : '差分の適用に失敗しました。';
     }
   }
 
@@ -312,12 +401,14 @@
   }
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 {#if open}
   <div
     class="modal-backdrop"
     role="presentation"
     onclick={(e) => {
-      if (e.target === e.currentTarget) handleClose();
+      if (e.target === e.currentTarget && !loading) handleClose();
     }}
   >
     <div
@@ -473,7 +564,12 @@
                 </div>
               {/if}
 
-              <div class="action-row">
+              <div class="action-row action-row-between">
+                {#if activeModelSummary}
+                  <span class="muted small model-indicator">使用モデル: {activeModelSummary}</span>
+                {:else}
+                  <span></span>
+                {/if}
                 <button
                   type="button"
                   class="primary-btn"
@@ -535,9 +631,7 @@
                           {#if op.kind === 'add'}
                             <strong>{op.name}</strong>
                             <span class="op-meta">
-                              場所: {op.place === NIL_ID
-                                ? '未指定（要確認）'
-                                : formatPlacePath(doc, op.place)}
+                              場所: {#if op.place === NIL_ID}<span class="warn-inline">未指定（要確認）</span>{:else}{formatPlacePath(doc, op.place)}{/if}
                               {#if op.qty !== undefined && (!op.lots || op.lots.length === 0)}
                                 · 数量 {op.qty}
                               {/if}
@@ -545,10 +639,23 @@
                                 · 期限: {formatLotsPreview(op.lots)}
                               {/if}
                             </span>
+                            {#if op.categoryName || (op.tagNames && op.tagNames.length > 0)}
+                              <span class="op-meta">
+                                {#if op.categoryName}
+                                  カテゴリ: {op.categoryName}{#if isNewCategoryName(doc, op.categoryName)}<span class="new-badge">（新規作成）</span>{/if}
+                                {/if}
+                                {#if op.categoryName && op.tagNames && op.tagNames.length > 0}
+                                  ·
+                                {/if}
+                                {#if op.tagNames && op.tagNames.length > 0}
+                                  タグ: {#each op.tagNames as tn, ti}{#if ti > 0}, {/if}{tn}{#if isNewTagName(doc, tn)}<span class="new-badge">（新規作成）</span>{/if}{/each}
+                                {/if}
+                              </span>
+                            {/if}
                           {:else if op.kind === 'add-lot'}
                             <strong>{op.targetName}</strong>
                             <span class="op-meta">
-                              期限 {op.expiresAt} · 数量 {op.qty ?? 1}
+                              期限 {op.expiresAt}{#if op.qty !== undefined} · 数量 {op.qty}{/if}
                             </span>
                           {:else if op.kind === 'adjust-qty'}
                             <strong>{op.targetName}</strong>
@@ -565,6 +672,11 @@
                           {:else if op.kind === 'delete'}
                             <strong>{op.targetName}</strong>
                             <span class="op-meta">削除</span>
+                            {#if isStorageItem(doc, op.targetItemId)}
+                              <div class="op-danger-note">
+                                注意: 収納アイテムです。削除すると中身のモノは「未設定」へ移動し、内部の図面は消えます。
+                              </div>
+                            {/if}
                           {/if}
                           {#if op.reason}
                             <div class="op-reason">{op.reason}</div>
@@ -624,9 +736,17 @@
                                 <input
                                   type="number"
                                   min="0"
-                                  value={op.qty ?? 1}
+                                  placeholder="未指定"
+                                  value={op.qty ?? ''}
                                   oninput={(e) => {
-                                    const n = Number(e.currentTarget.value);
+                                    const raw = e.currentTarget.value.trim();
+                                    if (raw === '') {
+                                      updateOp(op.id, (cur) =>
+                                        cur.kind === 'add' ? { ...cur, qty: undefined } : cur,
+                                      );
+                                      return;
+                                    }
+                                    const n = Number(raw);
                                     if (Number.isFinite(n) && n >= 0) {
                                       updateOp(op.id, (cur) =>
                                         cur.kind === 'add' ? { ...cur, qty: Math.trunc(n) } : cur,
@@ -644,7 +764,12 @@
                                       cur.kind === 'add'
                                         ? {
                                             ...cur,
-                                            lots: [{ expiresAt: '', qty: cur.qty ?? 1 }],
+                                            lots: [
+                                              {
+                                                expiresAt: '',
+                                                ...(cur.qty !== undefined ? { qty: cur.qty } : {}),
+                                              },
+                                            ],
                                             qty: undefined,
                                           }
                                         : cur,
@@ -680,19 +805,26 @@
                                       type="number"
                                       class="edit-lot-qty"
                                       min="0"
+                                      placeholder="未指定"
                                       aria-label={`ロット ${lotIdx + 1} の数量`}
-                                      value={lot.qty ?? 1}
+                                      value={lot.qty ?? ''}
                                       oninput={(e) => {
-                                        const n = Number(e.currentTarget.value);
-                                        if (Number.isFinite(n) && n >= 0) {
-                                          updateOp(op.id, (cur) => {
-                                            if (cur.kind !== 'add' || !cur.lots) return cur;
+                                        const raw = e.currentTarget.value.trim();
+                                        updateOp(op.id, (cur) => {
+                                          if (cur.kind !== 'add' || !cur.lots) return cur;
+                                          if (raw === '') {
                                             const next = cur.lots.map((l, i) =>
-                                              i === lotIdx ? { ...l, qty: Math.trunc(n) } : l,
+                                              i === lotIdx ? { expiresAt: l.expiresAt } : l,
                                             );
                                             return { ...cur, lots: next };
-                                          });
-                                        }
+                                          }
+                                          const n = Number(raw);
+                                          if (!Number.isFinite(n) || n < 0) return cur;
+                                          const next = cur.lots.map((l, i) =>
+                                            i === lotIdx ? { ...l, qty: Math.trunc(n) } : l,
+                                          );
+                                          return { ...cur, lots: next };
+                                        });
                                       }}
                                     />
                                     <button
@@ -752,11 +884,19 @@
                               <span>数量</span>
                               <input
                                 type="number"
-                                min="1"
-                                value={op.qty ?? 1}
+                                min="0"
+                                placeholder="未指定"
+                                value={op.qty ?? ''}
                                 oninput={(e) => {
-                                  const n = Number(e.currentTarget.value);
-                                  if (Number.isFinite(n) && n >= 1) {
+                                  const raw = e.currentTarget.value.trim();
+                                  if (raw === '') {
+                                    updateOp(op.id, (cur) =>
+                                      cur.kind === 'add-lot' ? { ...cur, qty: undefined } : cur,
+                                    );
+                                    return;
+                                  }
+                                  const n = Number(raw);
+                                  if (Number.isFinite(n) && n >= 0) {
                                     updateOp(op.id, (cur) =>
                                       cur.kind === 'add-lot' ? { ...cur, qty: Math.trunc(n) } : cur,
                                     );
@@ -771,7 +911,9 @@
                                 type="number"
                                 value={op.delta}
                                 oninput={(e) => {
-                                  const n = Number(e.currentTarget.value);
+                                  const raw = e.currentTarget.value.trim();
+                                  if (raw === '' || raw === '-') return;
+                                  const n = Number(raw);
                                   if (Number.isFinite(n)) {
                                     updateOp(op.id, (cur) =>
                                       cur.kind === 'adjust-qty'
@@ -801,6 +943,7 @@
                                   );
                                 }}
                               >
+                                <option value={NIL_ID} disabled>-- 移動先を選択してください --</option>
                                 {#each places.filter((p) => p.id !== NIL_ID) as p}
                                   <option value={p.id}>{p.label}</option>
                                 {/each}
@@ -853,10 +996,11 @@
     max-height: 90vh;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
     border: 1px solid var(--border);
     border-radius: 12px;
+    box-shadow: var(--shadow);
     overflow: hidden;
   }
 
@@ -879,15 +1023,15 @@
     min-height: 36px;
     border: none;
     background: transparent;
-    color: var(--fg-muted);
+    color: var(--text-muted);
     font-size: 20px;
     cursor: pointer;
     border-radius: 6px;
   }
 
   .close-btn:hover {
-    background: var(--bg-elev);
-    color: var(--fg);
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .modal-body {
@@ -911,14 +1055,14 @@
     padding: 6px 12px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    background: var(--bg);
-    color: var(--fg-muted);
+    background: var(--surface-2);
+    color: var(--text-muted);
     font-size: 13px;
     cursor: pointer;
   }
 
   .mode-tab.active {
-    background: var(--accent-soft, var(--bg-elev));
+    background: var(--accent-soft);
     color: var(--accent);
     border-color: var(--accent);
     font-weight: 600;
@@ -949,8 +1093,8 @@
     padding: 10px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    background: var(--bg-elev);
-    color: var(--fg);
+    background: var(--surface-2);
+    color: var(--text);
     font-family: inherit;
     font-size: 13px;
     resize: vertical;
@@ -1005,8 +1149,8 @@
     height: 20px;
     border: none;
     border-radius: 50%;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
     font-size: 12px;
     cursor: pointer;
   }
@@ -1014,6 +1158,35 @@
   .action-row {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .action-row-between {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .model-indicator {
+    min-width: 0;
+    word-break: break-all;
+  }
+
+  .warn-inline {
+    color: var(--warning);
+    font-weight: 600;
+  }
+
+  .new-badge {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .op-danger-note {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--danger);
+    font-weight: 600;
   }
 
   .primary-btn,
@@ -1029,7 +1202,7 @@
   .primary-btn {
     border: none;
     background: var(--accent);
-    color: var(--on-accent, #ffffff);
+    color: var(--accent-text);
   }
 
   .primary-btn:disabled {
@@ -1039,8 +1212,8 @@
 
   .secondary-btn {
     border: 1px solid var(--border);
-    background: var(--bg-elev);
-    color: var(--fg);
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .notice-box,
@@ -1053,7 +1226,7 @@
 
   .notice-box {
     border: 1px solid var(--border);
-    background: var(--bg-elev);
+    background: var(--surface-2);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -1061,16 +1234,16 @@
   }
 
   .warn-box {
-    border: 1px solid var(--warn, #b45309);
-    background: var(--bg-elev);
-    color: var(--fg);
+    border: 1px solid var(--warning);
+    background: var(--warning-soft);
+    color: var(--text);
   }
 
   .error-box,
   .error-text {
-    border: 1px solid var(--danger, #dc2626);
-    background: var(--bg-elev);
-    color: var(--danger, #dc2626);
+    border: 1px solid var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
   }
 
   .preview-section {
@@ -1091,7 +1264,7 @@
     margin: 0;
     padding-left: 18px;
     font-size: 12px;
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .op-list {
@@ -1104,7 +1277,7 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 10px 12px;
-    background: var(--bg-elev);
+    background: var(--surface-2);
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -1128,19 +1301,23 @@
     flex-shrink: 0;
   }
 
+  .op-check-label input[type='checkbox'] {
+    accent-color: var(--accent);
+  }
+
   .kind-badge {
     font-size: 11px;
     font-weight: 600;
     padding: 2px 6px;
     border-radius: 4px;
     border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
   }
 
   .kind-badge[data-kind='delete'] {
-    border-color: var(--danger, #dc2626);
-    color: var(--danger, #dc2626);
+    border-color: var(--danger);
+    color: var(--danger);
   }
 
   .op-summary {
@@ -1154,12 +1331,12 @@
 
   .op-meta {
     font-size: 12px;
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .op-reason {
     font-size: 12px;
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .inline-edit-btn {
@@ -1168,8 +1345,8 @@
     padding: 0 10px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
     font-size: 12px;
     cursor: pointer;
   }
@@ -1187,7 +1364,7 @@
     flex-direction: column;
     gap: 4px;
     font-size: 12px;
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .edit-field input,
@@ -1196,8 +1373,8 @@
     padding: 4px 8px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
     font-size: 13px;
   }
 
@@ -1210,7 +1387,7 @@
 
   .edit-lots-heading {
     font-size: 12px;
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .edit-lot-row {
@@ -1226,8 +1403,8 @@
     padding: 4px 8px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
     font-size: 13px;
   }
 
@@ -1237,8 +1414,8 @@
     padding: 4px 8px;
     border: 1px solid var(--border);
     border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
     font-size: 13px;
   }
 
@@ -1251,7 +1428,7 @@
   }
 
   .muted {
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .small {
@@ -1270,8 +1447,8 @@
     padding: 2px 10px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--bg-elev);
-    color: var(--fg);
+    background: var(--surface-2);
+    color: var(--text);
     font-size: 12px;
     cursor: pointer;
   }

@@ -26,8 +26,17 @@
   const aiSettings = $derived($app.ai);
 
   function handleClose() {
+    if (loading) return;
     errorMsg = null;
     onclose();
+  }
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (!open || loading) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      handleClose();
+    }
   }
 
   function openSettings() {
@@ -61,12 +70,14 @@
   }
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 {#if open}
   <div
     class="modal-backdrop"
     role="presentation"
     onclick={(e) => {
-      if (e.target === e.currentTarget) handleClose();
+      if (e.target === e.currentTarget && !loading) handleClose();
     }}
   >
     <div
@@ -174,10 +185,11 @@
     max-height: 88vh;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
-    color: var(--fg);
+    background: var(--surface);
+    color: var(--text);
     border: 1px solid var(--border);
     border-radius: 12px;
+    box-shadow: var(--shadow);
     overflow: hidden;
   }
 
@@ -200,10 +212,15 @@
     min-height: 36px;
     border: none;
     background: transparent;
-    color: var(--fg-muted);
+    color: var(--text-muted);
     font-size: 20px;
     cursor: pointer;
     border-radius: 6px;
+  }
+
+  .close-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .modal-body {
@@ -226,8 +243,8 @@
     padding: 4px 12px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--bg-elev);
-    color: var(--fg);
+    background: var(--surface-2);
+    color: var(--text);
     font-size: 12px;
     cursor: pointer;
   }
@@ -248,8 +265,8 @@
     padding: 10px;
     border: 1px solid var(--border);
     border-radius: 8px;
-    background: var(--bg-elev);
-    color: var(--fg);
+    background: var(--surface-2);
+    color: var(--text);
     font-family: inherit;
     font-size: 13px;
     resize: vertical;
@@ -273,7 +290,7 @@
   .primary-btn {
     border: none;
     background: var(--accent);
-    color: var(--on-accent, #ffffff);
+    color: var(--accent-text);
   }
 
   .primary-btn:disabled {
@@ -283,8 +300,8 @@
 
   .secondary-btn {
     border: 1px solid var(--border);
-    background: var(--bg-elev);
-    color: var(--fg);
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .notice-box,
@@ -297,7 +314,7 @@
 
   .notice-box {
     border: 1px solid var(--border);
-    background: var(--bg-elev);
+    background: var(--surface-2);
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -305,14 +322,14 @@
   }
 
   .error-box {
-    border: 1px solid var(--danger, #dc2626);
-    background: var(--bg-elev);
-    color: var(--danger, #dc2626);
+    border: 1px solid var(--danger);
+    background: var(--danger-soft);
+    color: var(--danger);
   }
 
   .answer-box {
     border: 1px solid var(--border);
-    background: var(--bg-elev);
+    background: var(--surface-2);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -321,7 +338,7 @@
   .answer-label {
     font-size: 12px;
     font-weight: 600;
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .answer-body {
@@ -337,12 +354,12 @@
   }
 
   .muted {
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 
   .limit-note {
     margin: 0;
     font-size: 12px;
-    color: var(--fg-muted);
+    color: var(--text-muted);
   }
 </style>

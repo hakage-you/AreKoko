@@ -94,6 +94,7 @@
     "itemLot": {
       "type": "object",
       "description": "ロット。期限ごとの数量。",
+      "minProperties": 1,
       "properties": {
         "expiresAt": { "$ref": "#/$defs/expiryDate" },
         "qty": { "type": "integer", "minimum": 0, "description": "このロットの数量。分からなければ省略する。" }

@@ -77,7 +77,7 @@ function buildPlaceMap(doc) {
 
     const area = areaById.get(id);
     if (area) {
-      const parentId = area.parentArea || area.kuukan;
+      const parentId = area.parent || area.kuukan;
       if (parentId && parentId !== NIL_ID) {
         return `${formatPlace(parentId, nextSeen)} > ${area.name}`;
       }
@@ -105,7 +105,7 @@ function buildPlaceMap(doc) {
 
     const area = areaById.get(placeId);
     if (area) {
-      const parentId = area.parentArea || area.kuukan;
+      const parentId = area.parent || area.kuukan;
       if (parentId && parentId !== NIL_ID) {
         return isDescendantOrSelf(parentId, targetPlaceId, nextSeen);
       }
@@ -113,9 +113,18 @@ function buildPlaceMap(doc) {
     return false;
   }
 
-  return { formatPlace, isDescendantOrSelf, kuukanById, areaById, itemById };
+  function kuukanOfPlace(placeId) {
+    if (!placeId || placeId === NIL_ID) return NIL_ID;
+    const area = areaById.get(placeId);
+    if (area) return area.kuukan;
+    return placeId;
+  }
+
+  return { formatPlace, isDescendantOrSelf, kuukanOfPlace, kuukanById, areaById, itemById };
 }
 
+const DEFAULT_WARN_DAYS = 30;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const EXPIRY_PATTERN = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/;
 
 function isValidExpiryDate(exp) {
@@ -131,49 +140,82 @@ function isValidExpiryDate(exp) {
   return d.getFullYear() === year && d.getMonth() === month - 1 && d.getDate() === day;
 }
 
-function parseExpiryEnd(expiresAt) {
+function parseExpiryEndDate(expiresAt) {
   if (!isValidExpiryDate(expiresAt)) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) {
-    const [y, m, d] = expiresAt.split('-').map(Number);
-    return new Date(y, m - 1, d, 23, 59, 59, 999);
+  const m = EXPIRY_PATTERN.exec(expiresAt);
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  if (m[3] === undefined) {
+    return new Date(year, month, 0);
   }
-  if (/^\d{4}-\d{2}$/.test(expiresAt)) {
-    const [y, m] = expiresAt.split('-').map(Number);
-    return new Date(y, m, 0, 23, 59, 59, 999);
-  }
-  return null;
+  return new Date(year, month - 1, Number(m[3]));
+}
+
+function startOfDay(d) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+function daysUntilExpiry(exp, now = new Date()) {
+  const end = parseExpiryEndDate(exp);
+  if (!end) return null;
+  return Math.round((startOfDay(end) - startOfDay(now)) / MS_PER_DAY);
+}
+
+function lotTime(lot) {
+  if (!lot || typeof lot.expiresAt !== 'string') return Number.POSITIVE_INFINITY;
+  const end = parseExpiryEndDate(lot.expiresAt);
+  return end ? end.getTime() : Number.POSITIVE_INFINITY;
+}
+
+function sortLots(lots) {
+  return lots
+    .map((lot, index) => ({ lot, index }))
+    .sort((a, b) => {
+      const ta = lotTime(a.lot);
+      const tb = lotTime(b.lot);
+      if (ta === tb) return a.index - b.index;
+      return ta < tb ? -1 : 1;
+    })
+    .map((e) => e.lot);
+}
+
+function hasLotQty(item) {
+  return Array.isArray(item.lots) && item.lots.some((l) => typeof l.qty === 'number');
 }
 
 function getTotalQty(item) {
-  if (Array.isArray(item.lots) && item.lots.length > 0) {
-    return item.lots.reduce((sum, l) => sum + (typeof l.qty === 'number' ? l.qty : 1), 0);
+  if (hasLotQty(item)) {
+    return item.lots.reduce((sum, l) => sum + (typeof l.qty === 'number' ? l.qty : 0), 0);
   }
-  return typeof item.qty === 'number' ? item.qty : null;
+  if (typeof item.qty === 'number') return item.qty;
+  return item.stock?.managed ? 0 : null;
 }
 
 function getEarliestExpiry(item) {
   if (!Array.isArray(item.lots) || item.lots.length === 0) return null;
-  let best = null;
-  let bestTime = Infinity;
-  for (const l of item.lots) {
-    const d = parseExpiryEnd(l.expiresAt);
-    if (d && d.getTime() < bestTime) {
-      bestTime = d.getTime();
-      best = l.expiresAt;
+  const checkPositiveQty = hasLotQty(item);
+  for (const lot of sortLots(item.lots)) {
+    if (checkPositiveQty && (lot.qty ?? 0) <= 0) continue;
+    if (typeof lot.expiresAt === 'string' && isValidExpiryDate(lot.expiresAt)) {
+      return lot.expiresAt;
     }
   }
-  return best;
+  return null;
 }
 
-function getExpiryStatus(item, warnDays = 14, now = new Date()) {
+function getEffectiveWarnDays(item, defaultWarnDays = DEFAULT_WARN_DAYS) {
+  if (typeof item.warnDays === 'number') return item.warnDays;
+  if (typeof item.stock?.warnDays === 'number') return item.stock.warnDays;
+  return defaultWarnDays;
+}
+
+function getExpiryStatus(item, warnDays = DEFAULT_WARN_DAYS, now = new Date()) {
   const earliest = getEarliestExpiry(item);
   if (!earliest) return 'none';
-  const end = parseExpiryEnd(earliest);
-  if (!end) return 'none';
-  const diffDays = Math.floor((end.getTime() - now.getTime()) / 86_400_000);
+  const diffDays = daysUntilExpiry(earliest, now);
+  if (diffDays === null) return 'none';
   if (diffDays < 0) return 'expired';
-  const threshold = typeof item.warnDays === 'number' ? item.warnDays : warnDays;
-  if (diffDays <= threshold) return 'soon';
+  if (diffDays <= getEffectiveWarnDays(item, warnDays)) return 'soon';
   return 'ok';
 }
 
@@ -187,7 +229,7 @@ function isStockLow(item) {
 
 function handleToolCall(name, args = {}) {
   const doc = loadDoc();
-  const { formatPlace, isDescendantOrSelf, kuukanById, areaById } = buildPlaceMap(doc);
+  const { formatPlace, isDescendantOrSelf, kuukanOfPlace, kuukanById, areaById } = buildPlaceMap(doc);
 
   if (name === 'list_places') {
     const places = [
@@ -226,7 +268,7 @@ function handleToolCall(name, args = {}) {
     const includeDescendants = args.includeDescendants !== false;
     const expiryFilter = args.expiry || 'all';
     const stockFilter = args.stock || 'all';
-    const warnDays = typeof args.withinDays === 'number' ? args.withinDays : 14;
+    const warnDays = typeof args.withinDays === 'number' ? args.withinDays : DEFAULT_WARN_DAYS;
     const rawOffset = typeof args.offset === 'number' && Number.isFinite(args.offset) ? Math.floor(args.offset) : 0;
     const offset = Math.max(0, rawOffset);
     const hasLimit = typeof args.limit === 'number' && Number.isFinite(args.limit) && args.limit > 0;
@@ -245,7 +287,6 @@ function handleToolCall(name, args = {}) {
         const hay = [
           it.name,
           it.summary || '',
-          it.notes || '',
           formatPlace(it.place),
           it.category ? catById.get(it.category) || '' : '',
           ...(it.tags || []).map((tid) => tagById.get(tid) || ''),
@@ -297,7 +338,7 @@ function handleToolCall(name, args = {}) {
   }
 
   if (name === 'check_expiring') {
-    const withinDays = typeof args.withinDays === 'number' ? args.withinDays : 14;
+    const withinDays = typeof args.withinDays === 'number' ? args.withinDays : DEFAULT_WARN_DAYS;
     const expired = [];
     const soon = [];
     const lowStock = [];
@@ -356,6 +397,34 @@ function handleToolCall(name, args = {}) {
           }
           placeId = rawPlace;
         }
+        if (op.qty !== undefined && (!Number.isInteger(op.qty) || op.qty < 0)) {
+          errors.push(`ops[${idx}]: qty (${String(op.qty)}) は 0 以上の整数である必要があります`);
+          continue;
+        }
+        if (op.warnDays !== undefined && (!Number.isInteger(op.warnDays) || op.warnDays < 1)) {
+          errors.push(`ops[${idx}]: warnDays (${String(op.warnDays)}) は 1 以上の整数である必要があります`);
+          continue;
+        }
+        if (op.stock && typeof op.stock === 'object') {
+          if (
+            op.stock.targetQty !== undefined &&
+            (!Number.isInteger(op.stock.targetQty) || op.stock.targetQty < 0)
+          ) {
+            errors.push(
+              `ops[${idx}]: stock.targetQty (${String(op.stock.targetQty)}) は 0 以上の整数である必要があります`,
+            );
+            continue;
+          }
+          if (
+            op.stock.warnDays !== undefined &&
+            (!Number.isInteger(op.stock.warnDays) || op.stock.warnDays < 1)
+          ) {
+            errors.push(
+              `ops[${idx}]: stock.warnDays (${String(op.stock.warnDays)}) は 1 以上の整数である必要があります`,
+            );
+            continue;
+          }
+        }
         let normalizedLots = null;
         if (Array.isArray(op.lots) && op.lots.length > 0) {
           let lotError = null;
@@ -367,33 +436,35 @@ function handleToolCall(name, args = {}) {
               lotError = `ops[${idx}].lots[${li}]: expiresAt (${String(l?.expiresAt)}) は YYYY-MM または YYYY-MM-DD の実在する日付である必要があります`;
               break;
             }
+            if (l.qty !== undefined && (!Number.isInteger(l.qty) || l.qty < 0)) {
+              lotError = `ops[${idx}].lots[${li}]: qty (${String(l.qty)}) は 0 以上の整数である必要があります`;
+              break;
+            }
             mapped.push({
               expiresAt: exp,
               ...(typeof l.qty === 'number' ? { qty: l.qty } : {}),
-              ...(l.note ? { note: String(l.note) } : {}),
             });
           }
           if (lotError) {
             errors.push(lotError);
             continue;
           }
-          mapped.sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
-          normalizedLots = mapped;
+          normalizedLots = sortLots(mapped);
         }
         let catId = null;
         if (op.categoryName) {
+          const cleanCat = String(op.categoryName).trim();
           const existingCat = doc.membership.categories.find(
-            (c) => c.name.toLowerCase() === String(op.categoryName).toLowerCase(),
+            (c) => c.id === cleanCat || c.name.toLowerCase() === cleanCat.toLowerCase(),
           );
           if (existingCat) {
             catId = existingCat.id;
-          } else {
+          } else if (cleanCat) {
             catId = uuidv7();
             doc.membership.categories.push({
               id: catId,
-              name: String(op.categoryName),
+              name: cleanCat,
               parent: null,
-              order: doc.membership.categories.length,
             });
           }
         }
@@ -402,7 +473,9 @@ function handleToolCall(name, args = {}) {
           for (const tn of op.tagNames) {
             const clean = String(tn).trim();
             if (!clean) continue;
-            const existingTag = doc.membership.tags.find((t) => t.name.toLowerCase() === clean.toLowerCase());
+            const existingTag = doc.membership.tags.find(
+              (t) => t.id === clean || t.name.toLowerCase() === clean.toLowerCase(),
+            );
             if (existingTag) {
               if (!tagIds.includes(existingTag.id)) tagIds.push(existingTag.id);
             } else {
@@ -418,27 +491,29 @@ function handleToolCall(name, args = {}) {
           place: placeId,
           category: catId,
           tags: tagIds,
-          summary: op.summary ? String(op.summary) : '',
-          notes: '',
-          extra: {},
-          createdAt: nowIso,
           updatedAt: nowIso,
         };
+        if (typeof op.summary === 'string' && op.summary.trim()) {
+          item.summary = op.summary.trim();
+        }
         if (normalizedLots) {
           item.lots = normalizedLots;
         }
-        const hasLotQty = !!item.lots && item.lots.some((l) => typeof l.qty === 'number');
-        if (!hasLotQty && typeof op.qty === 'number') {
+        const itemHasLotQty = !!item.lots && item.lots.some((l) => typeof l.qty === 'number');
+        if (!itemHasLotQty && typeof op.qty === 'number') {
           item.qty = op.qty;
         }
+        let effectiveWarnDays = typeof op.warnDays === 'number' ? op.warnDays : undefined;
         if (op.stock && typeof op.stock === 'object') {
           item.stock = {
             managed: Boolean(op.stock.managed),
             ...(typeof op.stock.targetQty === 'number' ? { targetQty: op.stock.targetQty } : {}),
-            ...(op.stock.unit ? { unit: String(op.stock.unit) } : {}),
           };
+          if (effectiveWarnDays === undefined && typeof op.stock.warnDays === 'number') {
+            effectiveWarnDays = op.stock.warnDays;
+          }
         }
-        if (typeof op.warnDays === 'number') item.warnDays = op.warnDays;
+        if (effectiveWarnDays !== undefined) item.warnDays = effectiveWarnDays;
         doc.membership.items.push(item);
         itemsById.set(item.id, item);
         createdIds.push(item.id);
@@ -458,40 +533,69 @@ function handleToolCall(name, args = {}) {
           );
           continue;
         }
-        it.lots = Array.isArray(it.lots) ? it.lots : [];
-        it.lots.push({
-          expiresAt: exp,
-          qty: typeof op.qty === 'number' ? op.qty : 1,
-          ...(op.note ? { note: String(op.note) } : {}),
-        });
-        it.lots.sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+        if (op.qty !== undefined && (!Number.isInteger(op.qty) || op.qty < 0)) {
+          errors.push(`ops[${idx}]: add-lot の qty (${String(op.qty)}) は 0 以上の整数である必要があります`);
+          continue;
+        }
+        const lots = Array.isArray(it.lots) ? it.lots.map((l) => ({ ...l })) : [];
+        const existingLot =
+          typeof op.qty === 'number'
+            ? lots.find((l) => l.expiresAt === exp && typeof l.qty === 'number')
+            : undefined;
+        if (existingLot && typeof op.qty === 'number') {
+          existingLot.qty += op.qty;
+        } else {
+          lots.push({
+            expiresAt: exp,
+            ...(typeof op.qty === 'number' ? { qty: op.qty } : {}),
+          });
+        }
+        it.lots = sortLots(lots);
+        if (it.lots.some((l) => typeof l.qty === 'number')) {
+          delete it.qty;
+        }
         it.updatedAt = nowIso;
         applied++;
       } else if (op.kind === 'adjust-qty') {
         const it = itemsById.get(op.targetItemId);
-        const delta = Number(op.delta);
-        if (!it || !Number.isFinite(delta) || delta === 0) {
-          errors.push(`ops[${idx}]: adjust-qty には有効な targetItemId と 0 以外の delta が必要です`);
+        const delta = op.delta;
+        if (!it || !Number.isInteger(delta) || delta === 0) {
+          errors.push(`ops[${idx}]: adjust-qty には有効な targetItemId と 0 以外の整数 delta が必要です`);
           continue;
         }
-        if (Array.isArray(it.lots) && it.lots.length > 0) {
+        const useLots =
+          Array.isArray(it.lots) &&
+          it.lots.length > 0 &&
+          (hasLotQty(it) || Boolean(it.stock?.managed));
+        if (useLots) {
+          const sorted = sortLots(it.lots.map((l) => ({ ...l })));
           if (delta > 0) {
-            // 最も新しい期限ロットに加算
-            const sorted = [...it.lots].sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
             const target = sorted[sorted.length - 1];
-            target.qty = (typeof target.qty === 'number' ? target.qty : 1) + delta;
+            target.qty = (typeof target.qty === 'number' ? target.qty : 0) + delta;
+            it.lots = sortLots(sorted);
+            delete it.qty;
           } else {
-            // FEFO で消費
+            // FEFO（期限の早い順）で消費
             let remaining = Math.abs(delta);
-            const sorted = [...it.lots].sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+            const nextLots = [];
             for (const lot of sorted) {
-              if (remaining <= 0) break;
-              const cur = typeof lot.qty === 'number' ? lot.qty : 1;
-              const take = Math.min(cur, remaining);
-              lot.qty = cur - take;
-              remaining -= take;
+              const cur = typeof lot.qty === 'number' ? lot.qty : 0;
+              if (remaining > 0 && cur > 0) {
+                const take = Math.min(cur, remaining);
+                remaining -= take;
+                const after = cur - take;
+                if (after > 0) nextLots.push({ ...lot, qty: after });
+              } else if (cur > 0 || lot.qty === undefined) {
+                nextLots.push(lot);
+              }
             }
-            it.lots = it.lots.filter((l) => (typeof l.qty === 'number' ? l.qty : 1) > 0);
+            if (nextLots.length === 0) {
+              delete it.lots;
+              it.qty = 0;
+            } else {
+              it.lots = nextLots;
+              delete it.qty;
+            }
           }
         } else {
           const cur = typeof it.qty === 'number' ? it.qty : 0;
@@ -504,6 +608,18 @@ function handleToolCall(name, args = {}) {
         if (!it || !op.toPlace || (!kuukanById.has(op.toPlace) && !areaById.has(op.toPlace))) {
           errors.push(`ops[${idx}]: move には有効な targetItemId と toPlace が必要です`);
           continue;
+        }
+        const ownedKuukan = ownedKuukanByItemId.get(it.id);
+        if (ownedKuukan && isDescendantOrSelf(op.toPlace, ownedKuukan.id)) {
+          errors.push(
+            `ops[${idx}]: 収納アイテム (${it.id}) を自分自身の内部空間または子孫エリアへ移動することはできません`,
+          );
+          continue;
+        }
+        const prevKuukan = kuukanOfPlace(it.place);
+        const nextKuukan = kuukanOfPlace(op.toPlace);
+        if (prevKuukan !== nextKuukan && Array.isArray(doc.drawing?.items)) {
+          doc.drawing.items = doc.drawing.items.filter((d) => d.item !== it.id);
         }
         it.place = op.toPlace;
         it.updatedAt = nowIso;
@@ -539,19 +655,14 @@ function handleToolCall(name, args = {}) {
       }
       return {
         applied: 0,
-        revision: typeof doc.meta?.revision === 'number' ? doc.meta.revision : 0,
         createdIds: [],
         created: [],
       };
     }
 
-    doc.meta = doc.meta || {};
-    doc.meta.updatedAt = nowIso;
-    doc.meta.revision = (typeof doc.meta.revision === 'number' ? doc.meta.revision : 0) + 1;
     saveDoc(doc);
     return {
       applied,
-      revision: doc.meta.revision,
       createdIds,
       created,
       ...(errors.length > 0 ? { warnings: errors } : {}),
@@ -599,7 +710,7 @@ const TOOLS = [
         },
         withinDays: {
           type: 'number',
-          description: 'expiry="soon" / "expired-or-soon" 判定に使う日数（既定: 14）。',
+          description: 'expiry="soon" / "expired-or-soon" 判定に使う日数（既定: 30）。',
         },
         limit: {
           type: 'number',
@@ -621,7 +732,7 @@ const TOOLS = [
       properties: {
         withinDays: {
           type: 'number',
-          description: '何日以内の期限を「期限間近（soon）」とするか（既定: 14）。',
+          description: '何日以内の期限を「期限間近（soon）」とするか（既定: 30）。',
         },
       },
     },
@@ -629,7 +740,7 @@ const TOOLS = [
   {
     name: 'apply_patch',
     description:
-      'Arekoko JSON ファイルへ差分パッチ配列 ops を適用して保存します。操作は kind で指定: "add"（新規追加: name, place?, qty?, summary?, categoryName?, tagNames?, lots?, stock?, warnDays?）、"add-lot"（別期限ロット追加: targetItemId, expiresAt, qty?, note?）、"adjust-qty"（数量増減: targetItemId, delta）、"move"（置き場移動: targetItemId, toPlace）、"delete"（削除: targetItemId）。仕様: (1) add で lots（数量付き）と qty を同時指定した場合は lots 合計が優先され qty は無視されます。(2) add の place を省略すると未設定（NIL_ID）になりますが、存在しない ID を明示指定した場合はエラーになります。(3) 内部空間を持つ収納アイテム（棚・ボックス等）の delete は安全のためエラーで拒否されます。(4) 一部 ops のみ成功した場合は warnings 付きで保存、全件失敗時は保存せずエラーを返します。返却: { applied, revision, createdIds, created, warnings? }。',
+      'Arekoko JSON ファイルへ差分パッチ配列 ops を適用して保存します。操作は kind で指定: "add"（新規追加: name, place?, qty?, summary?, categoryName?, tagNames?, lots?, stock?, warnDays?）、"add-lot"（別期限ロット追加: targetItemId, expiresAt, qty?）、"adjust-qty"（数量増減: targetItemId, delta）、"move"（置き場移動: targetItemId, toPlace）、"delete"（削除: targetItemId）。仕様: (1) add で lots（数量付き）と qty を同時指定した場合は lots 合計が優先され qty は無視されます。(2) add の place を省略すると未設定（NIL_ID）になりますが、存在しない ID を明示指定した場合はエラーになります。(3) 内部空間を持つ収納アイテム（棚・ボックス等）の delete および自身の子孫への循環 move はエラーで拒否されます。(4) 一部 ops のみ成功した場合は warnings 付きで保存、全件失敗時は保存せずエラーを返します。返却: { applied, createdIds, created, warnings? }。',
     inputSchema: {
       type: 'object',
       required: ['ops'],
@@ -668,34 +779,32 @@ const TOOLS = [
                 description: '[add 任意] タグ名の配列（既存名は list_places.tags を参照。未登録なら自動作成）。',
               },
               qty: {
-                type: 'number',
-                description: '[add / add-lot 任意] 個数（0以上）。add で数量付き lots と同時指定した場合は lots 側が優先。',
+                type: 'integer',
+                description: '[add / add-lot 任意] 個数（0以上の整数。不明なら省略）。add で数量付き lots と同時指定した場合は lots 側が優先。',
               },
               lots: {
                 type: 'array',
-                description: '[add 任意] 期限ロット配列。各要素は { expiresAt: "YYYY-MM"|"YYYY-MM-DD", qty?, note? }。期限昇順に整列されます。',
+                description: '[add 任意] 期限ロット配列。各要素は { expiresAt: "YYYY-MM"|"YYYY-MM-DD", qty? }。期限昇順に整列されます。',
                 items: {
                   type: 'object',
                   required: ['expiresAt'],
                   properties: {
                     expiresAt: { type: 'string', description: '期限（実在する YYYY-MM または YYYY-MM-DD）。' },
-                    qty: { type: 'number', description: 'このロットの個数。' },
-                    note: { type: 'string', description: 'ロットメモ。' },
+                    qty: { type: 'integer', description: 'このロットの個数（0以上の整数。省略可）。' },
                   },
                 },
               },
               stock: {
                 type: 'object',
-                description: '[add 任意] ローリングストック管理設定 { managed: boolean, targetQty?: number, unit?: string }。',
+                description: '[add 任意] ローリングストック管理設定 { managed: boolean, targetQty?: number }。',
                 properties: {
                   managed: { type: 'boolean' },
-                  targetQty: { type: 'number' },
-                  unit: { type: 'string' },
+                  targetQty: { type: 'integer' },
                 },
               },
               warnDays: {
-                type: 'number',
-                description: '[add 任意] 期限警告の個別日数。',
+                type: 'integer',
+                description: '[add 任意] 期限警告の個別日数（1以上の整数）。',
               },
               targetItemId: {
                 type: 'string',
@@ -705,13 +814,9 @@ const TOOLS = [
                 type: 'string',
                 description: '[add-lot 必須] 追加する期限（実在する YYYY-MM または YYYY-MM-DD）。',
               },
-              note: {
-                type: 'string',
-                description: '[add-lot 任意] ロットメモ。',
-              },
               delta: {
-                type: 'number',
-                description: '[adjust-qty 必須] 増減数（正で補充、負で消費。ロットあり時は FEFO で消費）。',
+                type: 'integer',
+                description: '[adjust-qty 必須] 増減数（0以外の整数。正で補充、負で消費。ロットあり時は FEFO で消費）。',
               },
               toPlace: {
                 type: 'string',

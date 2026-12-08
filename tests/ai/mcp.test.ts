@@ -196,15 +196,29 @@ describe('mcp/server.mjs', () => {
     });
     const patchJson = JSON.parse(
       (patchRes.result as { content: Array<{ text: string }> }).content[0]!.text,
-    ) as { applied: number; revision: number };
+    ) as { applied: number; createdIds: string[] };
     expect(patchJson.applied).toBe(4);
-    expect(patchJson.revision).toBe(1);
+    expect(patchJson.createdIds).toHaveLength(1);
 
     const savedRaw = fs.readFileSync(filePath, 'utf8');
     expect(savedRaw.includes('\n')).toBe(false);
     const savedDoc = JSON.parse(savedRaw);
     const validation = validateDocument(savedDoc);
     expect(validation).toEqual([]);
+    // スキーマ外フィールド（meta / notes / extra / createdAt / category.order / stock.unit）が混入していないこと
+    expect(savedDoc.meta).toBeUndefined();
+    const addedBattery = savedDoc.membership.items.find(
+      (it: { name: string }) => it.name === '単3電池',
+    );
+    expect(addedBattery.notes).toBeUndefined();
+    expect(addedBattery.extra).toBeUndefined();
+    expect(addedBattery.createdAt).toBeUndefined();
+    expect(addedBattery.stock?.unit).toBeUndefined();
+    const addedCat = savedDoc.membership.categories.find(
+      (c: { name: string }) => c.name === '日用品',
+    );
+    expect(addedCat.parent).toBeNull();
+    expect(addedCat.order).toBeUndefined();
     expect(savedDoc.membership.items).toHaveLength(2);
     const water = savedDoc.membership.items.find((it: { id: string }) => it.id === waterId);
     expect(water.place).toBe(kitchenId);
@@ -357,13 +371,13 @@ describe('mcp/server.mjs', () => {
     expect((res.error as { message: string }).message).toContain('empty.json');
   });
 
-  it('収納クウカンの階層パスが欠落せず解決され、不正 ops はエラー返却かつ revision を増やさない', async () => {
+  it('収納クウカンの階層パスが欠落せず解決され、不正 ops はエラー返却かつファイルを変更しない', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arekoko-mcp-sample-'));
     tempDirs.push(dir);
     const sampleFile = path.join(dir, 'sample.json');
     const sampleDoc = sampleDocument();
-    fs.writeFileSync(sampleFile, JSON.stringify(sampleDoc), 'utf8');
-    const initialRev = sampleDoc.meta?.revision ?? 0;
+    const initialRaw = JSON.stringify(sampleDoc);
+    fs.writeFileSync(sampleFile, initialRaw, 'utf8');
 
     const client = new McpClient(sampleFile);
     clients.push(client);
@@ -381,7 +395,7 @@ describe('mcp/server.mjs', () => {
     expect(placesJson.places.some((p) => p.path.includes('棚A1'))).toBe(true);
     expect(placesJson.places.some((p) => p.path.includes('BOX1'))).toBe(true);
 
-    // 2. 不正 ops（kind なし）は明確なエラーを返し、revision を進めない
+    // 2. 不正 ops（kind なし）は明確なエラーを返し、ファイルを書き換えない
     const badRes = await client.request('tools/call', {
       name: 'apply_patch',
       arguments: { ops: [{ op: 'add', name: '不正形式' }] },
@@ -389,8 +403,7 @@ describe('mcp/server.mjs', () => {
     expect((badRes.error as { code: number; message: string }).code).toBe(-32000);
     expect((badRes.error as { message: string }).message).toContain('kind');
 
-    const afterDoc = JSON.parse(fs.readFileSync(sampleFile, 'utf8'));
-    expect(afterDoc.meta?.revision ?? 0).toBe(initialRev);
+    expect(fs.readFileSync(sampleFile, 'utf8')).toBe(initialRaw);
   });
 
   it('list_places がソート済み places・categories・tags を返し、search_items が placeId・ページネーション・詳細フィールドに対応する', async () => {
@@ -600,7 +613,7 @@ describe('mcp/server.mjs', () => {
     const savedItem = docAfterAdd.membership.items.find((x: { id: string }) => x.id === createdId);
     expect(savedItem.qty).toBeUndefined();
 
-    const revBeforeErrors = docAfterAdd.meta.revision;
+    const rawBeforeErrors = fs.readFileSync(sampleFile, 'utf8');
 
     // 2. 無効な place ID 指定はエラー（黙って NIL_ID にしない）
     const badPlaceRes = await client.request('tools/call', {
@@ -610,7 +623,7 @@ describe('mcp/server.mjs', () => {
     expect((badPlaceRes.error as { code: number; message: string }).code).toBe(-32000);
     expect((badPlaceRes.error as { message: string }).message).toContain('place');
 
-    // 3. 不正な expiresAt はエラー（add / add-lot 両方）
+    // 3. 不正な expiresAt・非整数 qty はエラー（add / add-lot 両方）
     const badExpAdd = await client.request('tools/call', {
       name: 'apply_patch',
       arguments: {
@@ -620,6 +633,14 @@ describe('mcp/server.mjs', () => {
     expect((badExpAdd.error as { code: number; message: string }).code).toBe(-32000);
     expect((badExpAdd.error as { message: string }).message).toContain('expiresAt');
 
+    const badFloatQty = await client.request('tools/call', {
+      name: 'apply_patch',
+      arguments: {
+        ops: [{ kind: 'add', name: '小数品', qty: 1.5 }],
+      },
+    });
+    expect((badFloatQty.error as { code: number; message: string }).code).toBe(-32000);
+
     const badExpLot = await client.request('tools/call', {
       name: 'apply_patch',
       arguments: {
@@ -628,7 +649,7 @@ describe('mcp/server.mjs', () => {
     });
     expect((badExpLot.error as { code: number; message: string }).code).toBe(-32000);
 
-    // 4. 収納アイテム（内部クウカン持ち）の delete は安全エラーで拒否
+    // 4. 収納アイテム（内部クウカン持ち）の delete および自身内部への循環 move は安全エラーで拒否
     const delStorageRes = await client.request('tools/call', {
       name: 'apply_patch',
       arguments: { ops: [{ kind: 'delete', targetItemId: storagePlace.ownerItemId }] },
@@ -636,9 +657,64 @@ describe('mcp/server.mjs', () => {
     expect((delStorageRes.error as { code: number; message: string }).code).toBe(-32000);
     expect((delStorageRes.error as { message: string }).message).toContain('収納アイテム');
 
-    const docAfterErrors = JSON.parse(fs.readFileSync(sampleFile, 'utf8'));
-    expect(docAfterErrors.meta.revision).toBe(revBeforeErrors);
+    const cycleMoveRes = await client.request('tools/call', {
+      name: 'apply_patch',
+      arguments: {
+        ops: [{ kind: 'move', targetItemId: storagePlace.ownerItemId, toPlace: storagePlace.id }],
+      },
+    });
+    expect((cycleMoveRes.error as { code: number; message: string }).code).toBe(-32000);
+    expect((cycleMoveRes.error as { message: string }).message).toContain('移動することはできません');
+
+    expect(fs.readFileSync(sampleFile, 'utf8')).toBe(rawBeforeErrors);
+    const docAfterErrors = JSON.parse(rawBeforeErrors);
     expect(validateDocument(docAfterErrors)).toEqual([]);
+
+    // 4b. YYYY-MM と YYYY-MM-DD 混在時の FEFO 順（2026-12-10 が 2026-12=月末より先に消費され、全消費で qty: 0）
+    const fefoAdd = JSON.parse(
+      (
+        (
+          await client.request('tools/call', {
+            name: 'apply_patch',
+            arguments: {
+              ops: [
+                {
+                  kind: 'add',
+                  name: 'FEFO検証品',
+                  place: targetPlace.id,
+                  lots: [
+                    { expiresAt: '2026-12', qty: 2 },
+                    { expiresAt: '2026-12-10', qty: 1 },
+                  ],
+                  stock: { managed: true, targetQty: 3 },
+                },
+              ],
+            },
+          })
+        ).result as { content: Array<{ text: string }> }
+      ).content[0]!.text,
+    ) as { createdIds: string[] };
+    const fefoId = fefoAdd.createdIds[0]!;
+    await client.request('tools/call', {
+      name: 'apply_patch',
+      arguments: { ops: [{ kind: 'adjust-qty', targetItemId: fefoId, delta: -1 }] },
+    });
+    const docAfterFefo1 = JSON.parse(fs.readFileSync(sampleFile, 'utf8'));
+    const fefoItem1 = docAfterFefo1.membership.items.find((x: { id: string }) => x.id === fefoId);
+    expect(fefoItem1.lots).toEqual([{ expiresAt: '2026-12', qty: 2 }]);
+    await client.request('tools/call', {
+      name: 'apply_patch',
+      arguments: { ops: [{ kind: 'adjust-qty', targetItemId: fefoId, delta: -5 }] },
+    });
+    const docAfterFefo2 = JSON.parse(fs.readFileSync(sampleFile, 'utf8'));
+    const fefoItem2 = docAfterFefo2.membership.items.find((x: { id: string }) => x.id === fefoId);
+    expect(fefoItem2.lots).toBeUndefined();
+    expect(fefoItem2.qty).toBe(0);
+    expect(validateDocument(docAfterFefo2)).toEqual([]);
+    await client.request('tools/call', {
+      name: 'apply_patch',
+      arguments: { ops: [{ kind: 'delete', targetItemId: fefoId }] },
+    });
 
     // 5. drawing.items に含まれる通常アイテムの delete で drawing からも連動削除される
     const drawnNormalItem = (docAfterErrors.drawing?.items || []).find(

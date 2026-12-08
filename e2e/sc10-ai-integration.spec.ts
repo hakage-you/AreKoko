@@ -97,8 +97,8 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
     let s = await snapshot(page);
     expect(s.doc!.membership.items.some((i) => i.name === 'テスト飲料水（編集済）')).toBe(true);
 
-    // Undo で戻る
-    await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+    // ヘッダーの Undo で戻る
+    await page.locator('header').getByRole('button', { name: '元に戻す', exact: true }).click();
     s = await snapshot(page);
     expect(s.doc!.membership.items.some((i) => i.name === 'テスト飲料水（編集済）')).toBe(false);
   });
@@ -166,6 +166,20 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
     await thinkSelect.selectOption('low');
     await expect(thinkSelect).toHaveValue('low');
 
+    // プロバイダー切替で旧キーが漏洩・残留せず、戻すと元のキーとモデルが復元されること
+    let openAiHit = false;
+    await page.route('**/api.openai.com/**', async (route) => {
+      openAiHit = true;
+      await route.abort();
+    });
+    const providerSelect = page.getByLabel('プロバイダー');
+    await providerSelect.selectOption('openai');
+    await expect(keyInput).toHaveValue('');
+    expect(openAiHit).toBe(false);
+    await providerSelect.selectOption('gemini');
+    await expect(keyInput).toHaveValue('test-gemini-key');
+    await expect(modelSelect).toHaveValue('gemini-3.5-flash-lite');
+
     await page.getByRole('button', { name: 'サガシモノ', exact: true }).click();
 
     // Gemini API（generateContent）を正常応答でモック
@@ -187,6 +201,8 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
                 {
                   kind: 'add',
                   name: 'モック栄養ゼリー',
+                  categoryName: '非常食テストカテゴリ',
+                  tagNames: ['非常用新タグ'],
                   lots: [{ expiry: '2026/12/12', qty: 3 }],
                   reason: '画像から登録',
                 },
@@ -225,14 +241,16 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
     await expect(regDialog.locator('#ai-byok-input')).toHaveValue(/買った/);
 
     await regDialog.locator('#ai-byok-input').fill('ゼリーを3個追加して（2026/12/12）');
+    await expect(regDialog.locator('.model-indicator')).toContainText('gemini-3.5-flash-lite');
     await regDialog.getByRole('button', { name: 'AI で差分を作成' }).click();
     await expect(regDialog.getByText('モック栄養ゼリー')).toBeVisible();
-    await expect(regDialog.locator('.op-meta')).toContainText('期限: 2026-12-12 (3個)');
+    await expect(regDialog.locator('.op-summary')).toContainText('期限: 2026-12-12 (3個)');
+    await expect(regDialog.locator('.op-summary')).toContainText('非常食テストカテゴリ（新規作成）');
 
     // インライン編集で期限を変更して適用できること
     await regDialog.getByRole('button', { name: '編集' }).click();
     await regDialog.getByLabel('ロット 1 の期限').fill('2026-12-24');
-    await expect(regDialog.locator('.op-meta')).toContainText('期限: 2026-12-24 (3個)');
+    await expect(regDialog.locator('.op-summary')).toContainText('期限: 2026-12-24 (3個)');
 
     await regDialog.getByRole('button', { name: /適用（1件）/ }).click();
     await expect(regDialog).toBeHidden();
@@ -241,6 +259,14 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
     const addedJelly = s.doc!.membership.items.find((i) => i.name === 'モック栄養ゼリー');
     expect(addedJelly).toBeDefined();
     expect(addedJelly!.lots).toEqual([{ expiresAt: '2026-12-24', qty: 3 }]);
+    expect(s.highlights).toContain(addedJelly!.id);
+
+    // 適用トースト内の「元に戻す」ボタンで 1 クリック巻き戻しできること
+    const toastUndo = page.locator('.toast').getByRole('button', { name: '元に戻す' });
+    await expect(toastUndo).toBeVisible();
+    await toastUndo.click();
+    const afterUndo = await snapshot(page);
+    expect(afterUndo.doc!.membership.items.some((i) => i.name === 'モック栄養ゼリー')).toBe(false);
 
     // AI に相談（プリセット質問チップ & 401 エラー）
     mockMode = 'ask';

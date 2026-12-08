@@ -11,14 +11,24 @@ export interface SearchPreset {
   query: SearchQuery;
 }
 
+export type ByokProviderId = 'gemini' | 'openai' | 'anthropic';
+export type ByokThinkingSetting = '' | 'minimal' | 'low' | 'medium' | 'high';
+
+export interface ByokProviderProfile {
+  apiKey?: string;
+  model?: string;
+  thinking?: ByokThinkingSetting;
+}
+
 export interface AiSettings {
   diffPatch: boolean;
   byok: boolean;
   mcp: boolean;
-  byokProvider?: 'gemini' | 'openai' | 'anthropic';
+  byokProvider?: ByokProviderId;
   byokApiKey?: string;
   byokModel?: string;
-  byokThinking?: '' | 'minimal' | 'low' | 'medium' | 'high';
+  byokThinking?: ByokThinkingSetting;
+  byokProfiles?: Partial<Record<ByokProviderId, ByokProviderProfile>>;
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -139,6 +149,53 @@ export function loadSettings(storage?: Storage): AppSettings {
             aiObj.byokThinking === 'high'
           ) {
             ai.byokThinking = aiObj.byokThinking;
+          }
+          if (aiObj.byokProfiles && typeof aiObj.byokProfiles === 'object') {
+            const rawProfiles = aiObj.byokProfiles as Record<string, unknown>;
+            const validProfiles: Partial<Record<ByokProviderId, ByokProviderProfile>> = {};
+            const providers: ByokProviderId[] = ['gemini', 'openai', 'anthropic'];
+            for (const p of providers) {
+              const entry = rawProfiles[p];
+              if (!entry || typeof entry !== 'object') continue;
+              const eObj = entry as Record<string, unknown>;
+              const prof: ByokProviderProfile = {};
+              if (typeof eObj.apiKey === 'string' && eObj.apiKey.length > 0) {
+                prof.apiKey = eObj.apiKey;
+              }
+              if (typeof eObj.model === 'string' && eObj.model.length > 0) {
+                prof.model = eObj.model;
+              }
+              if (
+                eObj.thinking === '' ||
+                eObj.thinking === 'minimal' ||
+                eObj.thinking === 'low' ||
+                eObj.thinking === 'medium' ||
+                eObj.thinking === 'high'
+              ) {
+                prof.thinking = eObj.thinking;
+              }
+              if (prof.apiKey || prof.model || prof.thinking) {
+                validProfiles[p] = prof;
+              }
+            }
+            if (Object.keys(validProfiles).length > 0) {
+              ai.byokProfiles = validProfiles;
+            }
+          }
+          // 旧データ移行: byokProfiles がまだ無い場合は現在のアクティブ設定をシードしておく
+          const activeProvider: ByokProviderId = ai.byokProvider ?? 'gemini';
+          if (
+            (!ai.byokProfiles || !ai.byokProfiles[activeProvider]) &&
+            (ai.byokApiKey || ai.byokModel || ai.byokThinking)
+          ) {
+            ai.byokProfiles = {
+              ...(ai.byokProfiles ?? {}),
+              [activeProvider]: {
+                ...(ai.byokApiKey ? { apiKey: ai.byokApiKey } : {}),
+                ...(ai.byokModel ? { model: ai.byokModel } : {}),
+                ...(ai.byokThinking ? { thinking: ai.byokThinking } : {}),
+              },
+            };
           }
           result.ai = ai;
         }

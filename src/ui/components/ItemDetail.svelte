@@ -182,7 +182,26 @@
         ),
       );
     } else {
-      app.apply((doc, ctx) => updateItem(doc, id, { stock: null }, ctx));
+      // 消耗品管理を OFF にする際は、期限ロット内の数量（qty）も除去して幽霊数量や qty 排他違反を防ぐ
+      const hasLotQty = Boolean(item.lots?.some((l) => typeof l.qty === 'number'));
+      const cleanedLots = hasLotQty
+        ? item.lots!
+            .filter((l) => Boolean(l.expiresAt))
+            .map((l) => ({ expiresAt: l.expiresAt! }))
+        : undefined;
+      app.apply((doc, ctx) =>
+        updateItem(
+          doc,
+          id,
+          {
+            stock: null,
+            ...(hasLotQty
+              ? { lots: cleanedLots && cleanedLots.length > 0 ? cleanedLots : null }
+              : {}),
+          },
+          ctx,
+        ),
+      );
     }
   }
 
@@ -414,7 +433,7 @@
                 {#if isZero}
                   <span class="stock-pill danger">在庫 0・要補充</span>
                 {:else if lowStock}
-                  <span class="stock-pill warning">不足</span>
+                  <span class="stock-pill warning">要補充</span>
                 {/if}
               </div>
             {/if}
@@ -803,7 +822,7 @@
         <section class="section">
           <span class="section-label">ストック設定</span>
           <div class="inline-setting-row">
-            <label class="small" for="item-target-qty">補充の目安（この数未満で「不足」）</label>
+            <label class="small" for="item-target-qty">補充の目安（この数未満で「要補充」）</label>
             <div class="inline-setting-control">
               <input
                 id="item-target-qty"

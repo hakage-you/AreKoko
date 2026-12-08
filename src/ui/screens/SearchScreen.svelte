@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getApp } from '../context';
-  import { searchItems, isEmptyQuery, type SearchSort } from '../../search/search';
+  import { searchItems, isEmptyQuery, type SearchQuery, type SearchSort } from '../../search/search';
   import type { SearchPreset } from '../../file/settings';
   import SearchBar from '../components/SearchBar.svelte';
   import ItemTable from '../components/ItemTable.svelte';
@@ -43,6 +43,28 @@
     app.saveSearchPreset(newPresetName, $app.query);
     newPresetName = '';
     savingPreset = false;
+  }
+
+  function hasExtraFilter(q: SearchQuery): boolean {
+    return Boolean(
+      q.text?.trim() ||
+        q.category !== undefined ||
+        (q.tags && q.tags.ids.length > 0) ||
+        q.place !== undefined ||
+        q.unsetOnly ||
+        q.storageOnly,
+    );
+  }
+
+  function isBuiltinActive(kind: 'all' | 'expiring' | 'low' | 'managed'): boolean {
+    const q = $app.query;
+    if (kind === 'all') {
+      return isEmptyQuery(q) && (q.sort ?? 'default') === 'default';
+    }
+    if (hasExtraFilter(q)) return false;
+    if (kind === 'expiring') return q.expiry === 'expired-or-soon' && !q.stock;
+    if (kind === 'low') return q.stock === 'low' && !q.expiry;
+    return q.stock === 'managed' && !q.expiry;
   }
 
   function applyBuiltinPreset(kind: 'all' | 'expiring' | 'low' | 'managed'): void {
@@ -104,7 +126,7 @@
             <button
               type="button"
               class="preset-chip"
-              class:active={isEmptyQuery($app.query) && ($app.query.sort ?? 'default') === 'default'}
+              class:active={isBuiltinActive('all')}
               onclick={() => applyBuiltinPreset('all')}
             >
               すべて
@@ -112,7 +134,7 @@
             <button
               type="button"
               class="preset-chip"
-              class:active={$app.query.expiry === 'expired-or-soon'}
+              class:active={isBuiltinActive('expiring')}
               onclick={() => applyBuiltinPreset('expiring')}
             >
               期限切れ・間近
@@ -120,7 +142,7 @@
             <button
               type="button"
               class="preset-chip"
-              class:active={$app.query.stock === 'low'}
+              class:active={isBuiltinActive('low')}
               onclick={() => applyBuiltinPreset('low')}
             >
               要補充
@@ -128,7 +150,7 @@
             <button
               type="button"
               class="preset-chip"
-              class:active={$app.query.stock === 'managed' && !$app.query.expiry}
+              class:active={isBuiltinActive('managed')}
               onclick={() => applyBuiltinPreset('managed')}
             >
               消耗品すべて

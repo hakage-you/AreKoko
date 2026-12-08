@@ -93,4 +93,51 @@ describe('file/settings', () => {
 
     expect(() => saveSettings({ autosave: false }, throwing)).not.toThrow();
   });
+
+  it('ai.byokProfiles をプロバイダー別に保存・復元でき、旧データも自動シードする', () => {
+    const storage = new FakeStorage();
+    saveSettings(
+      {
+        autosave: true,
+        ai: {
+          diffPatch: false,
+          byok: true,
+          mcp: false,
+          byokProvider: 'gemini',
+          byokApiKey: 'g-key',
+          byokModel: 'gemini-4-hydrogen',
+          byokThinking: 'low',
+          byokProfiles: {
+            gemini: { apiKey: 'g-key', model: 'gemini-4-hydrogen', thinking: 'low' },
+            openai: { apiKey: 'o-key', model: 'gpt-5' },
+          },
+        },
+      },
+      storage,
+    );
+    const loaded = loadSettings(storage);
+    expect(loaded.ai?.byokProfiles?.gemini?.apiKey).toBe('g-key');
+    expect(loaded.ai?.byokProfiles?.openai?.apiKey).toBe('o-key');
+
+    // 旧データ（byokProfiles なし）のシード
+    storage.setItem(
+      'arekoko.settings',
+      JSON.stringify({
+        autosave: true,
+        ai: {
+          diffPatch: false,
+          byok: true,
+          mcp: false,
+          byokProvider: 'openai',
+          byokApiKey: 'legacy-o-key',
+          byokModel: 'gpt-5',
+        },
+      }),
+    );
+    const migrated = loadSettings(storage);
+    expect(migrated.ai?.byokProfiles?.openai).toEqual({
+      apiKey: 'legacy-o-key',
+      model: 'gpt-5',
+    });
+  });
 });

@@ -172,9 +172,77 @@ describe('core/stock', () => {
     expect(res6.doc.membership.items[0]!.lots).toBeUndefined();
     expect(res6.doc.membership.items[0]!.qty).toBe(0);
 
-    // 6. updateItem で個別警告日数を設定・解除
+    // 6. updateItem で個別警告日数を設定・解除（互換 stock.warnDays も同時に掃除される）
     const res7 = updateItem(res6.doc, id, { warnDays: 90 }, ctx);
     expect(res7.doc.membership.items[0]!.warnDays).toBe(90);
     expect(validateDocument(res7.doc)).toEqual([]);
+
+    const withLegacyStockWarn = updateItem(
+      res7.doc,
+      id,
+      { stock: { managed: true, targetQty: 6, warnDays: 90 } },
+      ctx,
+    );
+    const clearedWarn = updateItem(withLegacyStockWarn.doc, id, { warnDays: null }, ctx);
+    expect(clearedWarn.doc.membership.items[0]!.warnDays).toBeUndefined();
+    expect(clearedWarn.doc.membership.items[0]!.stock?.warnDays).toBeUndefined();
+
+    // 7. qty: 0 の空ロットは getEarliestExpiry から除外される
+    const zeroLotItem: Item = {
+      id: 'i-zero-lot',
+      name: '空ロット混在',
+      place: NIL_ID,
+      category: null,
+      tags: [],
+      lots: [
+        { expiresAt: '2025-01', qty: 0 },
+        { expiresAt: '2028-04', qty: 3 },
+      ],
+    };
+    expect(getEarliestExpiry(zeroLotItem)).toBe('2028-04');
+
+    // 8. 未ソート lots でも removeItemLot はソート後インデックスで削除する
+    const unsortedDoc = {
+      ...base,
+      membership: {
+        ...base.membership,
+        items: [
+          {
+            id: 'unsorted-1',
+            name: '未ソート品',
+            place: NIL_ID,
+            category: null,
+            tags: [],
+            lots: [
+              { expiresAt: '2028-05', qty: 2 },
+              { expiresAt: '2026-12-10', qty: 1 },
+            ],
+            stock: { managed: true, targetQty: 3 },
+          },
+        ],
+      },
+    };
+    const afterRemoveFirst = removeItemLot(unsortedDoc, 'unsorted-1', 0, ctx);
+    expect(afterRemoveFirst.doc.membership.items[0]!.lots).toEqual([
+      { expiresAt: '2028-05', qty: 2 },
+    ]);
+
+    // 9. 数量省略ロット＋消耗品 ON でも adjustItemQty がロット側を更新し、updateItem で qty 共存を防ぐ
+    const noQtyLotDoc = addItem(
+      base,
+      {
+        name: '数量省略ロット品',
+        lots: [{ expiresAt: '2028-01' }],
+        stock: { managed: true, targetQty: 2 },
+      },
+      ctx,
+    );
+    const noQtyId = noQtyLotDoc.created[0]!;
+    const bumped = adjustItemQty(noQtyLotDoc.doc, noQtyId, 2, { lotIndex: 0 }, ctx);
+    expect(bumped.doc.membership.items[0]!.lots).toEqual([{ expiresAt: '2028-01', qty: 2 }]);
+    expect(bumped.doc.membership.items[0]!.qty).toBeUndefined();
+    const forcedExcl = updateItem(bumped.doc, noQtyId, { qty: 9 }, ctx);
+    expect(forcedExcl.doc.membership.items[0]!.qty).toBeUndefined();
+    expect(validateDocument(forcedExcl.doc)).toEqual([]);
   });
 });

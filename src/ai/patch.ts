@@ -88,12 +88,16 @@ function formatIsoDate(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * 外部 AI・BYOK 向けの自己完結プロンプトを生成する（URL 参照に頼らず 1 回で完結）。
  */
 export function buildExternalAiPrompt(
   doc: ArekokoDocument,
   now: Date = new Date(),
+  hintText?: string,
+  defaultPlaceId?: Id,
 ): string {
   const placeLines: string[] = [];
   for (const k of doc.membership.kuukans) {
@@ -106,14 +110,29 @@ export function buildExternalAiPrompt(
     }
   }
 
-  // 消耗品・期限管理中のモノを優先して最大 40 件を列挙
-  const prioritized = [...doc.membership.items].sort((a, b) => {
-    const scoreA = (a.stock?.managed ? 2 : 0) + (a.lots && a.lots.length > 0 ? 1 : 0);
-    const scoreB = (b.stock?.managed ? 2 : 0) + (b.lots && b.lots.length > 0 ? 1 : 0);
-    return scoreB - scoreA;
-  });
+  const indexes = getIndexes(doc);
+  const hasValidDefaultPlace =
+    Boolean(defaultPlaceId) &&
+    defaultPlaceId !== NIL_ID &&
+    (indexes.kuukanById.has(defaultPlaceId!) || indexes.areaById.has(defaultPlaceId!));
+  const defaultPlaceRule = hasValidDefaultPlace
+    ? `2. 置き場がメモに明記されていない場合は、現在開いている「${formatPlacePath(doc, defaultPlaceId!) || displayName(doc, defaultPlaceId!)} [${defaultPlaceId}]」を既定の置き場として使うこと。`
+    : `2. 置き場が不明または当てはまらない場合は「未設定 [${NIL_ID}]」にすること。`;
+
+  // 入力メモに現れる既存モノを最優先し、次に消耗品・期限管理中のモノを優先して最大 200 件を列挙
+  const hintLower = (hintText ?? '').trim().toLowerCase();
+  const scoreItem = (it: ArekokoDocument['membership']['items'][number]): number => {
+    let score = (it.stock?.managed ? 2 : 0) + (it.lots && it.lots.length > 0 ? 1 : 0);
+    if (hintLower && it.name.trim()) {
+      const nameLower = it.name.trim().toLowerCase();
+      if (hintLower.includes(nameLower)) score += 10;
+    }
+    return score;
+  };
+  const prioritized = [...doc.membership.items].sort((a, b) => scoreItem(b) - scoreItem(a));
+  const MAX_PROMPT_ITEMS = 200;
   const itemLines = prioritized
-    .slice(0, 40)
+    .slice(0, MAX_PROMPT_ITEMS)
     .map((it) => `- ${it.name} [${it.id}]`);
 
   const categories = doc.membership.categories.map((c) => c.name).join('、') || 'なし';
@@ -124,7 +143,7 @@ export function buildExternalAiPrompt(
 
 【ルール要点】
 1. 既存のモノ（消耗品・備蓄など）に該当があれば新規作成せず既存 ID を再利用すること。
-2. 置き場が不明または当てはまらない場合は「未設定 [${NIL_ID}]」にすること。
+${defaultPlaceRule}
 3. 数量が不明な場合は qty を省略すること（勝手に 1 と書かない）。
 4. 期限は "YYYY-MM" または "YYYY-MM-DD" 形式で書くこと。
 
@@ -242,6 +261,7 @@ function pickRawExpiry(obj: Record<string, unknown>): unknown {
 export function parsePatchText(
   doc: ArekokoDocument,
   rawText: string,
+  defaultPlaceId?: Id,
 ): ParsedPatchResult {
   const notes: string[] = [];
   const warnings: string[] = [];
@@ -280,6 +300,10 @@ export function parsePatchText(
   const indexes = getIndexes(doc);
   const isValidPlace = (id: string): boolean =>
     indexes.kuukanById.has(id) || indexes.areaById.has(id);
+  const resolvedDefaultPlace =
+    defaultPlaceId && defaultPlaceId !== NIL_ID && isValidPlace(defaultPlaceId)
+      ? defaultPlaceId
+      : NIL_ID;
 
   const resolveItemId = (
     rawId: unknown,
@@ -331,30 +355,52 @@ export function parsePatchText(
         asNonEmptyString(obj.place) ??
         asNonEmptyString(obj.placeId) ??
         asNonEmptyString(obj.kuukanId);
-      let place = NIL_ID;
+      let place = resolvedDefaultPlace;
       let needsPlaceFix = false;
-      if (rawPlace && isValidPlace(rawPlace)) {
+      if (rawPlace && rawPlace !== NIL_ID && isValidPlace(rawPlace)) {
         place = rawPlace;
       } else if (rawPlace && rawPlace !== NIL_ID) {
-        place = NIL_ID;
-        needsPlaceFix = true;
+        place = resolvedDefaultPlace;
+        needsPlaceFix = resolvedDefaultPlace === NIL_ID;
         placeFallbackCount += 1;
       }
 
-      const categoryName =
+      const rawCategory =
         asNonEmptyString(obj.categoryName) ?? asNonEmptyString(obj.category);
+      let categoryName: string | undefined;
+      if (rawCategory) {
+        const byCatId = indexes.categoryById.get(rawCategory);
+        if (byCatId) {
+          categoryName = byCatId.name;
+        } else if (UUID_PATTERN.test(rawCategory)) {
+          warnings.push(`${name}: 未登録のカテゴリ ID「${rawCategory}」をスキップしました`);
+        } else {
+          categoryName = rawCategory;
+        }
+      }
+
       const rawTags = Array.isArray(obj.tagNames)
         ? obj.tagNames
         : Array.isArray(obj.tags)
           ? obj.tags
           : [];
-      const tagNames = rawTags
-        .map((t) => asNonEmptyString(t))
-        .filter((t): t is string => Boolean(t));
+      const tagNames: string[] = [];
+      for (const rawTag of rawTags) {
+        const clean = asNonEmptyString(rawTag);
+        if (!clean) continue;
+        const byTagId = indexes.tagById.get(clean);
+        if (byTagId) {
+          if (!tagNames.includes(byTagId.name)) tagNames.push(byTagId.name);
+        } else if (UUID_PATTERN.test(clean)) {
+          warnings.push(`${name}: 未登録のタグ ID「${clean}」をスキップしました`);
+        } else if (!tagNames.includes(clean)) {
+          tagNames.push(clean);
+        }
+      }
 
       const summary = asNonEmptyString(obj.summary);
       const qty = coerceInt(obj.qty, intCoerceCounter);
-      const warnDays = coerceInt(obj.warnDays, intCoerceCounter);
+      let warnDays = coerceInt(obj.warnDays, intCoerceCounter);
 
       let lots: ItemLot[] | undefined;
       if (Array.isArray(obj.lots)) {
@@ -410,8 +456,8 @@ export function parsePatchText(
             stock.targetQty = targetQty;
           }
           const sWarn = coerceInt(sObj.warnDays, intCoerceCounter);
-          if (sWarn !== undefined && sWarn >= 1) {
-            stock.warnDays = sWarn;
+          if (sWarn !== undefined && sWarn >= 1 && warnDays === undefined) {
+            warnDays = sWarn;
           }
         }
       }
@@ -587,13 +633,16 @@ export function applyPatchOps(
     if (op.kind === 'add') {
       let categoryId: Id | null = null;
       if (op.categoryName) {
-        const existingCat = current.membership.categories.find(
-          (c) => c.name === op.categoryName,
-        );
+        const cleanCat = op.categoryName.trim();
+        const existingCat =
+          current.membership.categories.find((c) => c.id === cleanCat) ??
+          current.membership.categories.find(
+            (c) => c.name.trim().toLowerCase() === cleanCat.toLowerCase(),
+          );
         if (existingCat) {
           categoryId = existingCat.id;
-        } else {
-          const catRes = createCategory(current, { name: op.categoryName }, ctx);
+        } else if (cleanCat && !UUID_PATTERN.test(cleanCat)) {
+          const catRes = createCategory(current, { name: cleanCat }, ctx);
           current = catRes.doc;
           categoryId = catRes.created[0] ?? null;
           createdIds.push(...catRes.created);
@@ -603,11 +652,17 @@ export function applyPatchOps(
       const tagIds: Id[] = [];
       if (op.tagNames) {
         for (const tName of op.tagNames) {
-          const existingTag = current.membership.tags.find((t) => t.name === tName);
+          const cleanTag = tName.trim();
+          if (!cleanTag) continue;
+          const existingTag =
+            current.membership.tags.find((t) => t.id === cleanTag) ??
+            current.membership.tags.find(
+              (t) => t.name.trim().toLowerCase() === cleanTag.toLowerCase(),
+            );
           if (existingTag) {
             if (!tagIds.includes(existingTag.id)) tagIds.push(existingTag.id);
-          } else {
-            const tagRes = createTag(current, { name: tName }, ctx);
+          } else if (!UUID_PATTERN.test(cleanTag)) {
+            const tagRes = createTag(current, { name: cleanTag }, ctx);
             current = tagRes.doc;
             const createdTagId = tagRes.created[0];
             if (createdTagId) {

@@ -6,9 +6,10 @@
   $effect(() => {
     const toast = $app.toast;
     if (toast?.kind === 'info') {
+      const duration = toast.action ? 6000 : 4000;
       const timer = window.setTimeout(() => {
         app.dismissToast();
-      }, 4000);
+      }, duration);
       return () => {
         window.clearTimeout(timer);
       };
@@ -23,6 +24,19 @@
   >
     <div class="toast {$app.toast.kind}">
       <span class="toast-message">{$app.toast.text}</span>
+      {#if $app.toast.action}
+        {@const act = $app.toast.action}
+        <button
+          type="button"
+          class="small action-btn"
+          onclick={() => {
+            act.onClick();
+            app.dismissToast();
+          }}
+        >
+          {act.label}
+        </button>
+      {/if}
       <button
         type="button"
         class="ghost dismiss-btn"
@@ -88,6 +102,7 @@
     word-break: break-word;
   }
 
+  .action-btn,
   .dismiss-btn {
     flex-shrink: 0;
   }

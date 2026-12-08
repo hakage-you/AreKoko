@@ -14,6 +14,9 @@
   let modelsLoading = $state(false);
   let modelsError = $state<string | null>(null);
   let lastFetchedKey = $state('');
+  let inFlightSig = $state('');
+  let autoFetchedOnMount = $state(false);
+  let fetchSeq = 0;
 
   const isByokKeyMissing = $derived(
     $app.ai.byok && !($app.ai.byokApiKey ?? '').trim(),
@@ -26,53 +29,98 @@
     availableModels.find((m) => m.id === ($app.ai.byokModel ?? '').trim()),
   );
 
+  // 保存済みキーがある状態で設定画面を開いた初回のみ自動でモデル一覧を取得する
   $effect(() => {
     const enabled = $app.ai.byok;
     const provider = $app.ai.byokProvider ?? 'gemini';
     const key = ($app.ai.byokApiKey ?? '').trim();
-    const sig = `${provider}:${key}`;
+    if (!enabled) {
+      autoFetchedOnMount = false;
+      return;
+    }
     if (
-      enabled &&
+      !autoFetchedOnMount &&
       key &&
       availableModels.length === 0 &&
       !modelsLoading &&
-      !modelsError &&
-      lastFetchedKey !== sig
+      !modelsError
     ) {
+      autoFetchedOnMount = true;
       void loadModels(provider, key);
     }
   });
 
-  async function loadModels(provider: ByokProvider, apiKey: string): Promise<void> {
+  function saveActiveByokProfile(
+    provider: ByokProvider,
+    patch: { apiKey?: string; model?: string; thinking?: ByokThinkingLevel },
+  ): void {
+    const prevProfiles = $app.ai.byokProfiles ?? {};
+    const curProf = prevProfiles[provider] ?? {
+      apiKey: ($app.ai.byokProvider ?? 'gemini') === provider ? ($app.ai.byokApiKey ?? '') : '',
+      model: ($app.ai.byokProvider ?? 'gemini') === provider ? ($app.ai.byokModel ?? '') : '',
+      thinking: ($app.ai.byokProvider ?? 'gemini') === provider ? ($app.ai.byokThinking ?? '') : '',
+    };
+    const nextProf = {
+      apiKey: patch.apiKey !== undefined ? patch.apiKey : (curProf.apiKey ?? ''),
+      model: patch.model !== undefined ? patch.model : (curProf.model ?? ''),
+      thinking: patch.thinking !== undefined ? patch.thinking : (curProf.thinking ?? ''),
+    };
+    app.setAiSettings({
+      ...$app.ai,
+      byokProvider: provider,
+      byokApiKey: nextProf.apiKey,
+      byokModel: nextProf.model,
+      byokThinking: nextProf.thinking,
+      byokProfiles: {
+        ...prevProfiles,
+        [provider]: nextProf,
+      },
+    });
+  }
+
+  async function loadModels(
+    provider: ByokProvider,
+    apiKey: string,
+    opts?: { force?: boolean },
+  ): Promise<void> {
     const key = apiKey.trim();
     if (!key) {
+      fetchSeq += 1;
       availableModels = [];
       modelsError = null;
       lastFetchedKey = '';
+      inFlightSig = '';
+      modelsLoading = false;
       return;
     }
-    lastFetchedKey = `${provider}:${key}`;
+    const sig = `${provider}:${key}`;
+    if (inFlightSig === sig) return;
+    if (!opts?.force && lastFetchedKey === sig && availableModels.length > 0) return;
+
+    const mySeq = ++fetchSeq;
+    inFlightSig = sig;
     modelsLoading = true;
     modelsError = null;
     try {
       const list = await fetchAvailableModels(provider, key);
+      if (mySeq !== fetchSeq) return;
       availableModels = list;
+      lastFetchedKey = sig;
       const cur = ($app.ai.byokModel ?? '').trim();
       const matched = cur !== '' ? list.find((m) => m.id === cur) : undefined;
       if (!matched && cur !== '') {
-        app.setAiSettings({
-          ...$app.ai,
-          byokProvider: provider,
-          byokApiKey: key,
-          byokModel: '',
-          byokThinking: '',
-        });
+        saveActiveByokProfile(provider, { apiKey: key, model: '', thinking: '' });
       }
     } catch (err) {
+      if (mySeq !== fetchSeq) return;
       availableModels = [];
+      lastFetchedKey = '';
       modelsError = err instanceof Error ? err.message : 'モデル一覧の取得に失敗しました。';
     } finally {
-      modelsLoading = false;
+      if (mySeq === fetchSeq) {
+        inFlightSig = '';
+        modelsLoading = false;
+      }
     }
   }
 
@@ -239,18 +287,38 @@
               <select
                 value={$app.ai.byokProvider ?? 'gemini'}
                 onchange={(e) => {
-                  const provider = e.currentTarget.value as ByokProvider;
+                  const prevProvider = $app.ai.byokProvider ?? 'gemini';
+                  const nextProvider = e.currentTarget.value as ByokProvider;
+                  fetchSeq += 1;
                   availableModels = [];
                   modelsError = null;
                   lastFetchedKey = '';
+                  inFlightSig = '';
+                  modelsLoading = false;
+                  autoFetchedOnMount = true;
+
+                  // 切替前プロバイダーの値を確実にプロファイルへ保存したうえで、切替先プロバイダー専用プロファイルを復元する
+                  const nextProfiles = {
+                    ...($app.ai.byokProfiles ?? {}),
+                    [prevProvider]: {
+                      apiKey: ($app.ai.byokApiKey ?? '').trim(),
+                      model: ($app.ai.byokModel ?? '').trim(),
+                      thinking: $app.ai.byokThinking ?? '',
+                    },
+                  };
+                  const restored = nextProfiles[nextProvider] ?? {};
+                  const restoredKey = (restored.apiKey ?? '').trim();
                   app.setAiSettings({
                     ...$app.ai,
-                    byokProvider: provider,
-                    byokModel: '',
-                    byokThinking: '',
+                    byokProvider: nextProvider,
+                    byokApiKey: restoredKey,
+                    byokModel: restored.model ?? '',
+                    byokThinking: restored.thinking ?? '',
+                    byokProfiles: nextProfiles,
                   });
-                  if (($app.ai.byokApiKey ?? '').trim()) {
-                    void loadModels(provider, $app.ai.byokApiKey ?? '');
+                  // 切替先プロバイダー自身の保存済みキーがある場合のみモデル一覧を取得する
+                  if (restoredKey) {
+                    void loadModels(nextProvider, restoredKey);
                   }
                 }}
               >
@@ -267,15 +335,23 @@
                 class:is-incomplete={isByokKeyMissing}
                 value={$app.ai.byokApiKey ?? ''}
                 placeholder="API キーを入力"
-                onchange={(e) => {
+                oninput={(e) => {
                   const key = e.currentTarget.value.trim();
-                  lastFetchedKey = '';
-                  app.setAiSettings({ ...$app.ai, byokApiKey: key });
-                  if (key) {
-                    void loadModels($app.ai.byokProvider ?? 'gemini', key);
-                  } else {
+                  autoFetchedOnMount = true;
+                  saveActiveByokProfile($app.ai.byokProvider ?? 'gemini', { apiKey: key });
+                  if (!key) {
+                    fetchSeq += 1;
                     availableModels = [];
                     modelsError = null;
+                    lastFetchedKey = '';
+                    inFlightSig = '';
+                    modelsLoading = false;
+                  }
+                }}
+                onchange={(e) => {
+                  const key = e.currentTarget.value.trim();
+                  if (key) {
+                    void loadModels($app.ai.byokProvider ?? 'gemini', key);
                   }
                 }}
               />
@@ -289,7 +365,9 @@
                   class="small"
                   disabled={modelsLoading || !($app.ai.byokApiKey ?? '').trim()}
                   onclick={() =>
-                    loadModels($app.ai.byokProvider ?? 'gemini', $app.ai.byokApiKey ?? '')}
+                    loadModels($app.ai.byokProvider ?? 'gemini', $app.ai.byokApiKey ?? '', {
+                      force: true,
+                    })}
                 >
                   {modelsLoading ? '取得中…' : '利用可能なモデルを取得'}
                 </button>
@@ -302,10 +380,9 @@
                   onchange={(e) => {
                     const modelId = e.currentTarget.value;
                     const info = availableModels.find((m) => m.id === modelId);
-                    app.setAiSettings({
-                      ...$app.ai,
-                      byokModel: modelId,
-                      byokThinking: info?.supportsThinking ? ($app.ai.byokThinking ?? '') : '',
+                    saveActiveByokProfile($app.ai.byokProvider ?? 'gemini', {
+                      model: modelId,
+                      thinking: info?.supportsThinking ? ($app.ai.byokThinking ?? '') : '',
                     });
                   }}
                 >
@@ -341,9 +418,8 @@
                   aria-label="Think レベル"
                   value={$app.ai.byokThinking ?? ''}
                   onchange={(e) =>
-                    app.setAiSettings({
-                      ...$app.ai,
-                      byokThinking: e.currentTarget.value as ByokThinkingLevel,
+                    saveActiveByokProfile($app.ai.byokProvider ?? 'gemini', {
+                      thinking: e.currentTarget.value as ByokThinkingLevel,
                     })}
                 >
                   <option value="">指定しない（モデル既定）</option>
