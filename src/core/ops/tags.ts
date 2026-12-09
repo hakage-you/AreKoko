@@ -3,6 +3,7 @@
 import type { Id, ArekokoDocument, Tag } from '../types';
 import { isLabelColor } from '../constants';
 import { OpError, touch, type OpContext, type OpResult } from './common';
+import { pruneSavedSearches } from './savedSearches';
 
 export function createTag(
   doc: ArekokoDocument,
@@ -86,14 +87,14 @@ export function deleteTag(
 
   const newTags = doc.membership.tags.filter(t => t.id !== id);
 
-  const newDoc: ArekokoDocument = {
+  const newDoc: ArekokoDocument = pruneSavedSearches({
     ...doc,
     membership: {
       ...doc.membership,
       items: newItems,
       tags: newTags,
     },
-  };
+  });
 
   return {
     doc: newDoc,

@@ -3,6 +3,7 @@
 import type { Id, ArekokoDocument, Category } from '../types';
 import { isLabelColor } from '../constants';
 import { OpError, touch, type OpContext, type OpResult } from './common';
+import { pruneSavedSearches } from './savedSearches';
 
 export function createCategory(
   doc: ArekokoDocument,
@@ -157,14 +158,14 @@ export function deleteCategory(
       return c;
     });
 
-  const newDoc: ArekokoDocument = {
+  const newDoc: ArekokoDocument = pruneSavedSearches({
     ...doc,
     membership: {
       ...doc.membership,
       items: newItems,
       categories: newCategories,
     },
-  };
+  });
 
   return {
     doc: newDoc,

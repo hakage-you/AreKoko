@@ -20,6 +20,7 @@
     type GroupItemsResult,
   } from '../../view/itemGrouping';
   import {
+    formatCompactExpiryLabel,
     formatExpiryLabel,
     getEarliestExpiry,
     getExpiryStatus,
@@ -376,6 +377,12 @@
       item.category && $app.doc
         ? displayName($app.doc, item.category)
         : ''}
+    {@const totalQty = getTotalQty(item)}
+    {@const earliest = getEarliestExpiry(item)}
+    {@const hasStockBadge = Boolean(item.stock?.managed && totalQty !== null)}
+    {@const hasSubRow = Boolean(
+      hasStockBadge || earliest || item.summary || item.category || item.tags.length > 0 || showPlace
+    )}
     <li class="item-row-wrap">
       <div
         class="item-row"
@@ -423,41 +430,38 @@
               {#if storageKuukan}
                 <span class="badge badge-storage">収納</span>
               {/if}
-              <span class="item-name">{item.name}</span>
-              {#if item.stock?.managed && getTotalQty(item) !== null}
-                {@const totalQty = getTotalQty(item)!}
-                {@const low = isStockLow(item)}
-                {@const isZero = totalQty === 0}
-                <span
-                  class="stock-qty-badge"
-                  class:is-zero={isZero}
-                  class:is-low={low && !isZero}
-                >
-                  残 {totalQty}{typeof item.stock.targetQty === 'number'
-                    ? `/${item.stock.targetQty}`
-                    : ''}
-                </span>
-              {:else if getTotalQty(item) !== null}
-                <span class="item-qty">×{getTotalQty(item)}</span>
-              {/if}
-              {#if getEarliestExpiry(item)}
-                {@const earliest = getEarliestExpiry(item)!}
-                {@const expStatus = getExpiryStatus(item, $app.defaultWarnDays)}
-                <span
-                  class="expiry-badge"
-                  class:is-expired={expStatus === 'expired'}
-                  class:is-soon={expStatus === 'soon'}
-                >
-                  {formatExpiryLabel(earliest)}
-                </span>
-              {/if}
-              {#if item.summary}
-                <span class="item-summary">{item.summary}</span>
+              <span class="item-name" title={item.name}>{item.name}</span>
+              {#if !item.stock?.managed && totalQty !== null}
+                <span class="item-qty">×{totalQty}</span>
               {/if}
             </div>
 
-            {#if item.category || item.tags.length > 0 || showPlace}
+            {#if hasSubRow}
               <div class="item-sub-row">
+                {#if hasStockBadge && totalQty !== null}
+                  {@const low = isStockLow(item)}
+                  {@const isZero = totalQty === 0}
+                  <span
+                    class="stock-qty-badge"
+                    class:is-zero={isZero}
+                    class:is-low={low && !isZero}
+                  >
+                    残 {totalQty}{typeof item.stock?.targetQty === 'number'
+                      ? `/${item.stock.targetQty}`
+                      : ''}
+                  </span>
+                {/if}
+                {#if earliest}
+                  {@const expStatus = getExpiryStatus(item, $app.defaultWarnDays)}
+                  <span
+                    class="expiry-badge"
+                    class:is-expired={expStatus === 'expired'}
+                    class:is-soon={expStatus === 'soon'}
+                    title={formatExpiryLabel(earliest)}
+                  >
+                    {formatCompactExpiryLabel(earliest)}
+                  </span>
+                {/if}
                 {#if showPlace}
                   <span class="sub-place">{showPlace}</span>
                 {/if}
@@ -469,6 +473,9 @@
                   >
                     {cat?.name ?? categoryName}
                   </span>
+                {/if}
+                {#if item.summary}
+                  <span class="item-summary" title={item.summary}>{item.summary}</span>
                 {/if}
                 {#if item.tags.length > 0 && $app.doc}
                   {#each item.tags as tid (tid)}
@@ -827,7 +834,7 @@
   .row-content {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
     min-width: 0;
     flex: 1;
   }
@@ -844,9 +851,9 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 2px var(--space-2);
+    gap: 4px var(--space-2);
     font-size: 11px;
-    line-height: 1.2;
+    line-height: 1.3;
     min-width: 0;
   }
 
@@ -887,19 +894,21 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    flex: 0 1 auto;
+    min-width: 0;
   }
 
   .item-summary {
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: 11px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    margin-left: var(--space-2);
     font-weight: normal;
     flex: 0 1 auto;
     min-width: 0;
-    opacity: 0.85;
+    max-width: 100%;
+    opacity: 0.9;
   }
 
   .item-qty {
@@ -1131,22 +1140,20 @@
       font-size: var(--font-size);
     }
   }
-  .item-primary {
-    flex-wrap: wrap;
-  }
-
   .stock-qty-badge,
   .expiry-badge {
     display: inline-flex;
     align-items: center;
-    font-size: var(--font-size-tiny);
+    font-size: 11px;
+    line-height: 1.2;
     font-weight: 600;
-    padding: 1px 7px;
+    padding: 1px 6px;
     border-radius: var(--radius-pill);
     background: var(--surface-2);
     border: 1px solid var(--border);
     color: var(--text-muted);
     white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .stock-qty-badge {

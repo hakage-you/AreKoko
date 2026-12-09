@@ -464,13 +464,19 @@ describe('AppStore', () => {
     expect(store.state.defaultWarnDays).toBe(60);
     expect(saved.defaultWarnDays).toBe(60);
 
-    store.saveSearchPreset('期限近い', { expiry: 'expired-or-soon', sort: 'expiry-asc' });
-    expect(store.state.searchPresets).toHaveLength(1);
-    const presetId = store.state.searchPresets[0]!.id;
-    expect(saved.searchPresets).toHaveLength(1);
+    const presetId = store.saveSearchPreset('期限近い', { expiry: 'expired-or-soon', sort: 'expiry-asc' });
+    expect(presetId).toBeTruthy();
+    expect(store.state.doc?.savedSearches).toHaveLength(1);
+    expect(store.state.doc?.savedSearches?.[0]?.id).toBe(presetId);
 
-    store.deleteSearchPreset(presetId);
-    expect(store.state.searchPresets).toHaveLength(0);
+    // Undo / Redo に連動する
+    store.undo();
+    expect(store.state.doc?.savedSearches ?? []).toHaveLength(0);
+    store.redo();
+    expect(store.state.doc?.savedSearches).toHaveLength(1);
+
+    store.deleteSearchPreset(presetId!);
+    expect(store.state.doc?.savedSearches ?? []).toHaveLength(0);
 
     store.openAttentionInSearch('expiring');
     expect(store.state.screen).toBe('search');

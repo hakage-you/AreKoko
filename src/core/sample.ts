@@ -1,7 +1,6 @@
 // 見本の文書データ。スタート画面での「見本でお試し」や開発・テスト用。
 
-import type { ArekokoDocument, Id } from './types';
-import { newId } from './ids';
+import type { ArekokoDocument, ExpiryDate, Id } from './types';
 import { createEmptyDocument } from './document';
 import type { OpContext, OpResult } from './ops/common';
 import { createKuukan } from './ops/kuukans';
@@ -13,14 +12,47 @@ import { createCategory } from './ops/categories';
 import { setItemDrawing } from './ops/itemDrawings';
 import { addMarker } from './ops/markers';
 
+/** ローカル日付の YYYY-MM-DD を返す。 */
+function formatYmd(d: Date): ExpiryDate {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** 基準日から offsetDays 日前後の期限（YYYY-MM-DD）。 */
+function relativeDay(base: Date, offsetDays: number): ExpiryDate {
+  return formatYmd(new Date(base.getFullYear(), base.getMonth(), base.getDate() + offsetDays));
+}
+
+/** 基準月から offsetMonths ヶ月前後の期限（YYYY-MM）。月末ロールオーバーを避けるため 1 日固定で計算。 */
+function relativeMonth(base: Date, offsetMonths: number): ExpiryDate {
+  const d = new Date(base.getFullYear(), base.getMonth() + offsetMonths, 1);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+/** 見本データ専用の決定論的 UUID v7 生成器。いつ開き直しても各要素が同じ ID を保つ。 */
+function createSampleIdGenerator(): () => Id {
+  let seq = 0;
+  return () => {
+    seq += 1;
+    const tail = seq.toString(16).padStart(12, '0');
+    return `01900000-0000-7000-8000-${tail}`;
+  };
+}
+
 /**
  * 実用的な生活空間と収納の見本文書。
+ * 開いた日（now）を基準に、期限切れ・期限間近・複数ロット・要補充アイテムを動的に組み立てる。
+ * 各要素の ID は決定論的な固定 UUID v7 とし、見本を開き直しても変わらない。
  * Room A（部屋: デスク周り・リラックススペース・フリースペース）
  *   → 棚A1（収納: 上段・中段・下段）
  *     → BOX1（収納）
  */
-export function sampleDocument(): ArekokoDocument {
-  const ctx: OpContext = { newId, now: () => new Date().toISOString() };
+export function sampleDocument(now: Date = new Date()): ArekokoDocument {
+  const ctx: OpContext = { newId: createSampleIdGenerator(), now: () => now.toISOString() };
   let doc = createEmptyDocument();
   const run = (f: (d: ArekokoDocument) => OpResult): Id[] => {
     const r = f(doc);
@@ -65,6 +97,8 @@ export function sampleDocument(): ArekokoDocument {
   const [catBattery] = run(d => createCategory(d, { name: '電池', parent: catAppliance }, ctx));
   const [catStationery] = run(d => createCategory(d, { name: '文具' }, ctx));
   const [catTool] = run(d => createCategory(d, { name: '工具' }, ctx));
+  const [catFood] = run(d => createCategory(d, { name: '食品・備蓄' }, ctx));
+  const [catDaily] = run(d => createCategory(d, { name: '日用品' }, ctx));
 
   // 4. Room A のモノ配置
   // デスク周り（左上）
@@ -103,6 +137,25 @@ export function sampleDocument(): ArekokoDocument {
     shape: { type: 'point', at: [2400, 4500] },
   }, ctx));
 
+  run(d => addItem(d, {
+    name: '常備薬（鎮痛剤）',
+    place: areaDesk!,
+    category: catDaily!,
+    tags: [tagEmergency!],
+    summary: '引き出し手前',
+    lots: [{ expiresAt: relativeDay(now, 7) }],
+  }, ctx));
+
+  run(d => addItem(d, {
+    name: 'ウェットティッシュ',
+    place: areaDesk!,
+    category: catDaily!,
+    tags: [tagConsumable!],
+    summary: 'ノンアルコール詰替',
+    qty: 0,
+    stock: { managed: true, targetQty: 3 },
+  }, ctx));
+
   // リラックススペース（右上）
   const [sofa] = run(d => addItem(d, { name: 'ソファ', place: areaRelax!, category: catFurniture! }, ctx));
   run(d => setItemDrawing(d, sofa!, {
@@ -115,6 +168,16 @@ export function sampleDocument(): ArekokoDocument {
   }, ctx));
 
   run(d => addItem(d, { name: 'ブランケット', place: areaRelax!, summary: 'グレーのひざ掛け' }, ctx));
+
+  run(d => addItem(d, {
+    name: 'ハーブティー',
+    place: areaRelax!,
+    category: catFood!,
+    tags: [tagConsumable!],
+    summary: 'カモミール・ティーバッグ',
+    lots: [{ expiresAt: relativeDay(now, -5), qty: 1 }],
+    stock: { managed: true, targetQty: 2 },
+  }, ctx));
 
   // フリースペース（下）
   const [vacuum] = run(d => addItem(d, { name: '掃除機', place: areaBottom!, category: catAppliance! }, ctx));
@@ -163,18 +226,69 @@ export function sampleDocument(): ArekokoDocument {
     shape: { type: 'rect', x: 1500, y: 7200, w: 3800, h: 2000 },
   }, ctx));
 
-  const [stockTowel] = run(d => addItem(d, { name: '予備タオル', place: dan3!, tags: [tagConsumable!] }, ctx));
+  const [stockTowel] = run(d => addItem(d, {
+    name: '予備タオル',
+    place: dan3!,
+    category: catDaily!,
+    tags: [tagConsumable!],
+    qty: 4,
+    stock: { managed: true, targetQty: 4 },
+  }, ctx));
   run(d => setItemDrawing(d, stockTowel!, {
     shape: { type: 'rect', x: 5800, y: 7200, w: 3000, h: 2000 },
   }, ctx));
 
+  run(d => addItem(d, {
+    name: '保存水（2L）',
+    place: dan3!,
+    category: catFood!,
+    tags: [tagEmergency!, tagConsumable!],
+    summary: 'ローリングストック用',
+    lots: [
+      { expiresAt: relativeDay(now, -3), qty: 2 },
+      { expiresAt: relativeMonth(now, 10), qty: 3 },
+    ],
+    stock: { managed: true, targetQty: 6 },
+  }, ctx));
+
   // 6. BOX1（収納）の中身
   const [boxKuukan] = run(d => makeStorage(d, box!, {}, ctx));
-  run(d => addItem(d, { name: '単3電池', place: boxKuukan!, category: catBattery!, tags: [tagConsumable!, tagEmergency!], qty: 8 }, ctx));
+  run(d => addItem(d, {
+    name: '単3電池',
+    place: boxKuukan!,
+    category: catBattery!,
+    tags: [tagConsumable!, tagEmergency!],
+    lots: [
+      { expiresAt: relativeDay(now, 14), qty: 2 },
+      { expiresAt: relativeMonth(now, 14), qty: 4 },
+    ],
+    stock: { managed: true, targetQty: 10 },
+  }, ctx));
   run(d => addItem(d, { name: '単4電池', place: boxKuukan!, category: catBattery!, tags: [tagConsumable!], qty: 4 }, ctx));
 
   // 7. 物置・その他
   run(d => addItem(d, { name: 'ドライバーセット', place: storeroom!, category: catTool! }, ctx));
+  run(d => addItem(d, {
+    name: '非常用カンパン',
+    place: storeroom!,
+    category: catFood!,
+    tags: [tagEmergency!, tagConsumable!],
+    summary: '備蓄缶・100g',
+    lots: [{ expiresAt: relativeMonth(now, -1), qty: 2 }],
+    stock: { managed: true, targetQty: 2 },
+  }, ctx));
+  run(d => addItem(d, {
+    name: 'レトルトカレー',
+    place: storeroom!,
+    category: catFood!,
+    tags: [tagEmergency!, tagConsumable!],
+    summary: '中辛・常温保存',
+    lots: [
+      { expiresAt: relativeDay(now, 12), qty: 2 },
+      { expiresAt: relativeMonth(now, 8), qty: 3 },
+    ],
+    stock: { managed: true, targetQty: 4 },
+  }, ctx));
   run(d => addItem(d, { name: 'どこかにある鍵' }, ctx));
   for (let i = 1; i <= 60; i++) {
     run(d => addItem(d, { name: `ストック品 ${i}`, place: storeroom!, tags: i % 3 === 0 ? [tagConsumable!] : [] }, ctx));

@@ -1,8 +1,9 @@
-import type { Id, EntityKind, ArekokoDocument } from '../types';
-import { APP, SCHEMA_VERSION, DEFAULT_AREA_LABEL } from '../constants';
+import type { Id, EntityKind, ArekokoDocument, SavedSearch } from '../types';
+import { APP, NIL_ID, SCHEMA_VERSION, DEFAULT_AREA_LABEL } from '../constants';
+import { isUuidV7 } from '../ids';
 import { checkSchema } from '../schema';
 import { NoticeManager } from './notices';
-import { normalizeIds } from './ids';
+import { normalizeIds, type IdResolver } from './ids';
 import { repairMembership } from './membership';
 import { checkCycles } from './cycles';
 import { repairDrawing } from './drawing';
@@ -34,7 +35,8 @@ export type RepairCode =
   | 'partitionMismatch'
   | 'markerInvalid'
   | 'itemDrawingInvalid'
-  | 'drawingDropped';
+  | 'drawingDropped'
+  | 'savedSearchRefMissing';
 
 export type RefusalCode =
   | 'notJson'
@@ -215,6 +217,11 @@ export function analyzeDocument(input: string | unknown, ctx: LoadContext): Load
   // 8. 描画の層を検査して、問題のある描画を外す（4.5）
   repairDrawing(doc.drawing, doc.membership, schemaCheck, resolver, notices, repairs);
 
+  // 8.5. 保存済み検索条件（savedSearches）の ID・参照を解決・修復する
+  if (Array.isArray(doc.savedSearches)) {
+    repairSavedSearches(doc, resolver, ctx, repairs);
+  }
+
   // 9. 修復メモを付ける（4.7） -> NoticeManager 経由で付加済み
 
   // 10. 最終の検査
@@ -228,5 +235,129 @@ export function analyzeDocument(input: string | unknown, ctx: LoadContext): Load
     return { kind: 'ok', doc: doc as ArekokoDocument };
   } else {
     return { kind: 'repair', doc: doc as ArekokoDocument, repairs };
+  }
+}
+
+function repairSavedSearches(
+  doc: ArekokoDocument,
+  resolver: IdResolver,
+  ctx: LoadContext,
+  repairs: RepairEntry[],
+): void {
+  const list = doc.savedSearches;
+  if (!list) return;
+
+  const usedIds = new Set<Id>([
+    NIL_ID,
+    ...doc.membership.kuukans.map((k) => k.id),
+    ...doc.membership.areas.map((a) => a.id),
+    ...doc.membership.items.map((i) => i.id),
+    ...doc.membership.categories.map((c) => c.id),
+    ...doc.membership.tags.map((t) => t.id),
+    ...doc.drawing.markers.map((m) => m.id),
+  ]);
+  const validKuukanOrArea = new Set<Id>([
+    NIL_ID,
+    ...doc.membership.kuukans.map((k) => k.id),
+    ...doc.membership.areas.map((a) => a.id),
+  ]);
+  const validCategories = new Set<Id>(doc.membership.categories.map((c) => c.id));
+  const validTags = new Set<Id>(doc.membership.tags.map((t) => t.id));
+
+  function freshId(): Id {
+    let id = ctx.newId();
+    while (usedIds.has(id)) id = ctx.newId();
+    usedIds.add(id);
+    return id;
+  }
+
+  const repaired: SavedSearch[] = [];
+  for (const s of list) {
+    const trimmedName = typeof s.name === 'string' ? s.name.trim() : '';
+    if (!trimmedName) {
+      repairs.push({
+        code: 'savedSearchRefMissing',
+        message: '名前のない保存済み検索条件を取り除きます',
+      });
+      continue;
+    }
+    s.name = trimmedName;
+
+    if (s.id === NIL_ID || !isUuidV7(s.id) || usedIds.has(s.id)) {
+      const oldId = s.id;
+      s.id = freshId();
+      repairs.push({
+        code: oldId === NIL_ID ? 'reservedId' : isUuidV7(oldId) ? 'duplicateId' : 'tempId',
+        message: `保存した条件「${s.name}」のIDを新しいIDに付け替えます`,
+      });
+    } else {
+      usedIds.add(s.id);
+    }
+
+    const q = s.query ?? {};
+    if (typeof q.category === 'string') {
+      const resolved = resolver.resolveWithKind(q.category, ['category']);
+      if (resolved && validCategories.has(resolved)) {
+        q.category = resolved;
+      } else {
+        delete q.category;
+        repairs.push({
+          code: 'savedSearchRefMissing',
+          message: `保存した条件「${s.name}」から存在しないカテゴリ参照を取り除きます`,
+        });
+      }
+    }
+
+    if (q.tags && Array.isArray(q.tags.ids)) {
+      const nextTagIds: Id[] = [];
+      const seen = new Set<Id>();
+      let droppedOrDup = false;
+      for (const rawTagId of q.tags.ids) {
+        const resolved = resolver.resolveWithKind(rawTagId, ['tag']);
+        if (resolved && validTags.has(resolved)) {
+          if (seen.has(resolved)) {
+            droppedOrDup = true;
+          } else {
+            seen.add(resolved);
+            nextTagIds.push(resolved);
+          }
+        } else {
+          droppedOrDup = true;
+        }
+      }
+      if (droppedOrDup) {
+        repairs.push({
+          code: 'savedSearchRefMissing',
+          message: `保存した条件「${s.name}」から存在しないまたは重複したタグ参照を取り除きます`,
+        });
+      }
+      if (nextTagIds.length > 0) {
+        q.tags = { mode: q.tags.mode, ids: nextTagIds };
+      } else {
+        delete q.tags;
+      }
+    }
+
+    if (typeof q.place === 'string') {
+      const resolved = resolver.resolveWithKind(q.place, ['kuukan', 'area']);
+      if (resolved && validKuukanOrArea.has(resolved)) {
+        q.place = resolved;
+      } else {
+        delete q.place;
+        repairs.push({
+          code: 'savedSearchRefMissing',
+          message: `保存した条件「${s.name}」から存在しない置き場参照を取り除きます`,
+        });
+      }
+    }
+
+    s.query = q;
+    repaired.push(s);
+  }
+
+  if (repaired.length > 0) {
+    doc.savedSearches = repaired;
+  } else {
+    delete doc.savedSearches;
   }
 }

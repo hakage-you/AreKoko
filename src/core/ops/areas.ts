@@ -15,6 +15,7 @@ import { OpError, type OpContext, type OpResult, type Relocation } from './commo
 import { buildAreaTree } from '../indexes';
 import { areaSubtree } from '../places';
 import { relocateItems } from '../relocate';
+import { pruneSavedSearches } from './savedSearches';
 import { boundingRect, isRectangle, validateOutline } from '../../geometry/polygon';
 import { boundedSegment, evenSplitPositions } from '../../geometry/partition';
 import { computeRegions, leafAt, type AreaTree } from '../../geometry/regions';
@@ -442,7 +443,7 @@ export function deleteLine(
       p => p.area !== node && !removedSet.has(p.area),
     );
 
-    const newDoc: ArekokoDocument = {
+    const newDoc: ArekokoDocument = pruneSavedSearches({
       ...docAfterRelocate,
       membership: {
         ...docAfterRelocate.membership,
@@ -452,7 +453,7 @@ export function deleteLine(
         ...docAfterRelocate.drawing,
         partitions: newPartitions,
       },
-    };
+    });
 
     return {
       doc: newDoc,
@@ -568,7 +569,7 @@ export function deleteLine(
     .filter(p => !removedSet.has(p.area))
     .map(p => (p.area === node ? updatedPartition : p));
 
-  const newDoc: ArekokoDocument = {
+  const newDoc: ArekokoDocument = pruneSavedSearches({
     ...docAfterRelocate,
     membership: {
       ...docAfterRelocate.membership,
@@ -578,7 +579,7 @@ export function deleteLine(
       ...docAfterRelocate.drawing,
       partitions: newPartitions,
     },
-  };
+  });
 
   return {
     doc: newDoc,

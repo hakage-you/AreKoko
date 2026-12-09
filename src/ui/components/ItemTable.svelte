@@ -6,6 +6,7 @@
   import { isEmptyQuery } from '../../search/search';
   import { drawingOffset, offsetText } from '../../view/model';
   import {
+    formatCompactExpiryLabel,
     formatExpiryLabel,
     getEarliestExpiry,
     getExpiryStatus,
@@ -26,7 +27,7 @@
   const rows = $derived($app.doc ? buildRows($app.doc, items, $app.grouping) : []);
   const indexes = $derived($app.doc ? getIndexes($app.doc) : null);
 
-  const ROW_HEIGHT = 44;
+  const ROW_HEIGHT = 58;
   const BUFFER = 5;
 
   let scrollTop = $state(0);
@@ -217,6 +218,7 @@
           {@const expStatus = getExpiryStatus(row.item, $app.defaultWarnDays)}
           {@const low = isStockLow(row.item)}
           {@const isZero = (totalQty ?? 0) === 0}
+          {@const hasStatusBadges = Boolean((row.item.stock?.managed && totalQty !== null) || earliest)}
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <!-- svelte-ignore a11y_interactive_supports_focus -->
           <div
@@ -255,7 +257,15 @@
                 {#if row.item.notices && row.item.notices.length > 0}
                   <span class="badge badge-notice">メモ</span>
                 {/if}
-                <span class="item-name-text">{row.item.name}</span>
+                <span class="item-name-text" title={row.item.name}>{row.item.name}</span>
+                {#if !row.item.stock?.managed && totalQty !== null}
+                  <span class="item-qty muted">×{totalQty}</span>
+                {/if}
+                {#if row.item.summary}
+                  <span class="item-summary" title={row.item.summary}>{row.item.summary}</span>
+                {/if}
+              </div>
+              <div class="status-line" class:has-alerts={hasStatusBadges}>
                 {#if row.item.stock?.managed && totalQty !== null}
                   <span
                     class="badge stock-qty-badge"
@@ -266,28 +276,26 @@
                       ? `/${row.item.stock.targetQty}`
                       : ''}
                   </span>
-                {:else if totalQty !== null}
-                  <span class="item-qty muted">×{totalQty}</span>
                 {/if}
                 {#if earliest}
+                  {@const fullExpLabel = formatExpiryLabel(earliest)}
                   <span
                     class="badge expiry-badge"
                     class:is-expired={expStatus === 'expired'}
                     class:is-soon={expStatus === 'soon'}
+                    title={fullExpLabel}
                   >
-                    {formatExpiryLabel(earliest)}
+                    <span class="expiry-label-full">{fullExpLabel}</span>
+                    <span class="expiry-label-compact">{formatCompactExpiryLabel(earliest)}</span>
                   </span>
                 {/if}
-                {#if row.item.summary}
-                  <span class="item-summary">{row.item.summary}</span>
-                {/if}
-              </div>
-              <div class="mobile-sub muted small">
-                {#if row.item.summary}
-                  <span class="mobile-summary">{row.item.summary}</span>
-                  <span class="mobile-sep">・</span>
-                {/if}
-                {$app.doc ? formatPlacePath($app.doc, row.item.place) : ''}
+                <span class="mobile-sub muted small">
+                  {#if row.item.summary}
+                    <span class="mobile-summary">{row.item.summary}</span>
+                    <span class="mobile-sep">・</span>
+                  {/if}
+                  {$app.doc ? formatPlacePath($app.doc, row.item.place) : ''}
+                </span>
               </div>
             </div>
 
@@ -386,7 +394,7 @@
   .table-header {
     display: flex;
     align-items: center;
-    height: var(--row-height);
+    height: 40px;
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
     font-size: var(--font-size-small);
@@ -489,8 +497,8 @@
   }
 
   .col-check {
-    width: 44px;
-    min-width: 44px;
+    width: 40px;
+    min-width: 40px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -508,12 +516,13 @@
   }
 
   .col-name {
-    flex: 2;
-    min-width: 140px;
+    flex: 3.2;
+    min-width: 220px;
     padding: 0 var(--space-2);
     display: flex;
     flex-direction: column;
     justify-content: center;
+    gap: 3px;
     overflow: hidden;
   }
 
@@ -522,6 +531,23 @@
     align-items: center;
     gap: var(--space-1);
     overflow: hidden;
+    min-width: 0;
+  }
+
+  .status-line {
+    display: none;
+    align-items: center;
+    gap: var(--space-1);
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .status-line.has-alerts {
+    display: flex;
+  }
+
+  .expiry-label-compact {
+    display: none;
   }
 
   .item-name-text {
@@ -530,7 +556,7 @@
     white-space: nowrap;
     font-weight: 500;
     flex: 0 1 auto;
-    min-width: 4em;
+    min-width: 0;
   }
 
   .item-qty {
@@ -558,6 +584,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     line-height: 1.2;
+    min-width: 0;
+    flex: 1 1 auto;
   }
 
   .mobile-summary {
@@ -571,15 +599,15 @@
   }
 
   .col-place {
-    flex: 2;
-    min-width: 140px;
+    flex: 1.8;
+    min-width: 120px;
     padding: 0 var(--space-2);
     overflow: hidden;
   }
 
   .col-category {
-    flex: 1.2;
-    min-width: 100px;
+    flex: 1;
+    min-width: 84px;
     padding: 0 var(--space-2);
     overflow: hidden;
     display: flex;
@@ -597,15 +625,15 @@
   }
 
   .col-tags {
-    flex: 1.8;
-    min-width: 120px;
+    flex: 1.2;
+    min-width: 88px;
     padding: 0 var(--space-2);
     overflow: hidden;
   }
 
   .col-actions {
-    width: 180px;
-    min-width: 180px;
+    width: 156px;
+    min-width: 156px;
     display: flex;
     align-items: center;
     justify-content: flex-end;
@@ -774,8 +802,20 @@
       display: none;
     }
 
+    .status-line {
+      display: flex;
+    }
+
+    .expiry-label-full {
+      display: none;
+    }
+
+    .expiry-label-compact {
+      display: inline;
+    }
+
     .mobile-sub {
-      display: block;
+      display: inline;
     }
 
     .item-summary {
@@ -783,6 +823,7 @@
     }
 
     .col-name {
+      min-width: 0;
       padding-right: var(--space-2);
     }
 

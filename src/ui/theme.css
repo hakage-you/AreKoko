@@ -55,7 +55,7 @@ html[data-theme='light'] {
   /* 寸法（PC / デスクトップ基準：適度な情報密度） */
   --touch: 36px;          /* PCでの標準ボタン・入力欄高さ */
   --touch-compact: 28px;  /* テーブル行内やインラインツールの密度 */
-  --row-height: 44px;     /* サガシモノの表の行の高さ（仮想スクロールで使う） */
+  --row-height: 58px;     /* サガシモノの表の行の高さ（2段表示・仮想スクロールで使う） */
   --header-height: 52px;
   --detail-width: 380px;  /* パソコンでのモノの詳細の幅 */
 

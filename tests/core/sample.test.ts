@@ -4,6 +4,12 @@ import { validateDocument } from '../../src/core/validate';
 import { leafAreasOfKuukan, formatPlacePath } from '../../src/core/places';
 import { searchItems } from '../../src/search/search';
 import { quickSearch } from '../../src/view/model';
+import {
+  getExpiryStatus,
+  getTotalQty,
+  isStockLow,
+  summarizeAttention,
+} from '../../src/core/stock';
 
 describe('sampleDocument', () => {
   it('見本データは不変条件を満たす', () => {
@@ -142,6 +148,53 @@ describe('sampleDocument', () => {
     expect(quick.insideStorage.get(clock.id)).toBe(1);
     // デスク周りエリアにカウントされること
     expect(quick.perPlace.get(clock.place)).toBe(1);
+  });
+
+  it('どの基準日（年末年始・月末・うるう年）で展開しても期限切れ・間近・要補充が見本に含まれ不変条件を満たす', () => {
+    const dates = [
+      new Date(2024, 1, 29, 9, 0, 0),  // 2024-02-29（うるう日）
+      new Date(2026, 0, 1, 0, 0, 0),   // 2026-01-01（元日・前年またぎ）
+      new Date(2026, 2, 31, 12, 0, 0), // 2026-03-31（月末ロールオーバー境界）
+      new Date(2026, 11, 31, 23, 0, 0),// 2026-12-31（大晦日・翌年またぎ）
+    ];
+
+    for (const now of dates) {
+      const doc = sampleDocument(now);
+      expect(validateDocument(doc)).toEqual([]);
+
+      const summary = summarizeAttention(doc.membership.items, undefined, now);
+      expect(summary.expired).toBe(3);
+      expect(summary.soon).toBe(3);
+      expect(summary.lowStock).toBe(4);
+
+      const water = doc.membership.items.find(i => i.name === '保存水（2L）')!;
+      expect(water.lots).toHaveLength(2);
+      expect(getExpiryStatus(water, undefined, now)).toBe('expired');
+      expect(isStockLow(water)).toBe(true);
+
+      const kanpan = doc.membership.items.find(i => i.name === '非常用カンパン')!;
+      expect(kanpan.lots?.[0]?.expiresAt).toMatch(/^\d{4}-\d{2}$/);
+      expect(getExpiryStatus(kanpan, undefined, now)).toBe('expired');
+
+      const medicine = doc.membership.items.find(i => i.name === '常備薬（鎮痛剤）')!;
+      expect(medicine.stock).toBeUndefined();
+      expect(getExpiryStatus(medicine, undefined, now)).toBe('soon');
+
+      const wetTissue = doc.membership.items.find(i => i.name === 'ウェットティッシュ')!;
+      expect(getTotalQty(wetTissue)).toBe(0);
+      expect(isStockLow(wetTissue)).toBe(true);
+    }
+  });
+
+  it('見本データを別のタイミングで展開し直しても、全要素の ID は同一の固定 UUID v7 になる', () => {
+    const doc1 = sampleDocument(new Date(2026, 5, 1));
+    const doc2 = sampleDocument(new Date(2026, 11, 9));
+
+    expect(doc1.membership.kuukans.map(k => k.id)).toEqual(doc2.membership.kuukans.map(k => k.id));
+    expect(doc1.membership.areas.map(a => a.id)).toEqual(doc2.membership.areas.map(a => a.id));
+    expect(doc1.membership.items.map(i => i.id)).toEqual(doc2.membership.items.map(i => i.id));
+    expect(doc1.membership.categories.map(c => c.id)).toEqual(doc2.membership.categories.map(c => c.id));
+    expect(doc1.membership.tags.map(t => t.id)).toEqual(doc2.membership.tags.map(t => t.id));
   });
 });
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getApp } from '../context';
   import { searchItems, isEmptyQuery, type SearchQuery, type SearchSort } from '../../search/search';
-  import type { SearchPreset } from '../../file/settings';
+  import type { SavedSearch } from '../../core/types';
   import SearchBar from '../components/SearchBar.svelte';
   import ItemTable from '../components/ItemTable.svelte';
   import BulkBar from '../components/BulkBar.svelte';
@@ -28,19 +28,46 @@
     ),
   );
 
+  const savedSearches = $derived($app.doc?.savedSearches ?? []);
+
   const showPresetBar = $derived(
     hasStockOrExpiryItems ||
-      $app.searchPresets.length > 0 ||
+      savedSearches.length > 0 ||
       !isEmptyQuery($app.query),
   );
 
   let savingPreset = $state(false);
   let newPresetName = $state('');
+  let selectedSavedPresetId = $state<string | null>(null);
+  let savedMenuOpen = $state(false);
+  let savedTriggerEl = $state<HTMLButtonElement | null>(null);
+  let savedMenuEl = $state<HTMLDivElement | null>(null);
+  let savedMenuPos = $state({ top: 0, left: 8 });
+
+  function updateSavedMenuPos(): void {
+    if (!savedTriggerEl) return;
+    const rect = savedTriggerEl.getBoundingClientRect();
+    const menuWidth = 264;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+    savedMenuPos = { top: rect.bottom + 4, left };
+  }
+
+  function toggleSavedMenu(): void {
+    if (savedMenuOpen) {
+      savedMenuOpen = false;
+      return;
+    }
+    updateSavedMenuPos();
+    savedMenuOpen = true;
+  }
 
   function submitSavePreset(e: Event): void {
     e.preventDefault();
     if (!newPresetName.trim()) return;
-    app.saveSearchPreset(newPresetName, $app.query);
+    const createdId = app.saveSearchPreset(newPresetName, $app.query);
+    if (createdId) {
+      selectedSavedPresetId = createdId;
+    }
     newPresetName = '';
     savingPreset = false;
   }
@@ -57,6 +84,7 @@
   }
 
   function isBuiltinActive(kind: 'all' | 'expiring' | 'low' | 'managed'): boolean {
+    if (activeSavedPreset) return false;
     const q = $app.query;
     if (kind === 'all') {
       return isEmptyQuery(q) && (q.sort ?? 'default') === 'default';
@@ -68,15 +96,100 @@
   }
 
   function applyBuiltinPreset(kind: 'all' | 'expiring' | 'low' | 'managed'): void {
+    selectedSavedPresetId = null;
     if (kind === 'all') app.setQuery({});
     else if (kind === 'expiring') app.setQuery({ expiry: 'expired-or-soon', sort: 'expiry-asc' });
     else if (kind === 'low') app.setQuery({ stock: 'low', sort: 'qty-asc' });
     else app.setQuery({ stock: 'managed', sort: 'expiry-asc' });
   }
 
-  function applySavedPreset(preset: SearchPreset): void {
-    app.setQuery({ ...preset.query });
+  function isSameQuery(a: SearchQuery, b: SearchQuery): boolean {
+    const aTags = a.tags ? `${a.tags.mode}:${[...a.tags.ids].sort().join(',')}` : '';
+    const bTags = b.tags ? `${b.tags.mode}:${[...b.tags.ids].sort().join(',')}` : '';
+    return (
+      (a.text ?? '') === (b.text ?? '') &&
+      a.category === b.category &&
+      aTags === bTags &&
+      a.place === b.place &&
+      Boolean(a.unsetOnly) === Boolean(b.unsetOnly) &&
+      Boolean(a.storageOnly) === Boolean(b.storageOnly) &&
+      (a.expiry ?? undefined) === (b.expiry ?? undefined) &&
+      (a.stock ?? undefined) === (b.stock ?? undefined) &&
+      (a.sort ?? 'default') === (b.sort ?? 'default')
+    );
   }
+
+  function isEmptyCondition(q: SearchQuery): boolean {
+    return isEmptyQuery(q) && (q.sort ?? 'default') === 'default';
+  }
+
+  const activeSavedPreset = $derived.by(() => {
+    if (!selectedSavedPresetId) return null;
+    const preset = savedSearches.find((p) => p.id === selectedSavedPresetId);
+    if (!preset) return null;
+    return isSameQuery($app.query, preset.query) ? preset : null;
+  });
+
+  $effect(() => {
+    if (selectedSavedPresetId !== null && activeSavedPreset === null) {
+      selectedSavedPresetId = null;
+    }
+  });
+
+  function applySavedPreset(preset: SavedSearch): void {
+    selectedSavedPresetId = preset.id;
+    app.setQuery({
+      ...preset.query,
+      ...(preset.query.tags
+        ? { tags: { mode: preset.query.tags.mode, ids: [...preset.query.tags.ids] } }
+        : {}),
+    });
+    savedMenuOpen = false;
+    if (isEmptyCondition(preset.query)) {
+      app.showToast('info', `「${preset.name}」には有効な条件がないため、すべて表示します`);
+    }
+  }
+
+  function removeSavedPreset(id: string): void {
+    const remaining = savedSearches.length - 1;
+    if (selectedSavedPresetId === id) {
+      selectedSavedPresetId = null;
+    }
+    app.deleteSearchPreset(id);
+    if (remaining <= 0) {
+      savedMenuOpen = false;
+    }
+  }
+
+  $effect(() => {
+    if (!savedMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (savedTriggerEl?.contains(target) || savedMenuEl?.contains(target))
+      ) {
+        return;
+      }
+      savedMenuOpen = false;
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        savedMenuOpen = false;
+      }
+    };
+    const handleReposition = () => {
+      updateSavedMenuPos();
+    };
+    window.addEventListener('pointerdown', handlePointerDown, true);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleReposition);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown, true);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleReposition);
+    };
+  });
 
   function handleSortChange(e: Event): void {
     const sort = (e.currentTarget as HTMLSelectElement).value as SearchSort;
@@ -120,7 +233,6 @@
 
     {#if showPresetBar}
       <div class="preset-bar">
-        <span class="toolbar-label">プリセット:</span>
         <div class="preset-chips">
           {#if hasStockOrExpiryItems}
             <button
@@ -157,31 +269,52 @@
             </button>
           {/if}
 
-          {#each $app.searchPresets as preset (preset.id)}
-            <span class="preset-saved-wrap">
-              <button
-                type="button"
-                class="preset-chip"
-                onclick={() => applySavedPreset(preset)}
+          {#if savedSearches.length > 0}
+            {#if hasStockOrExpiryItems}
+              <span class="preset-divider" aria-hidden="true"></span>
+            {/if}
+            <button
+              type="button"
+              class="saved-conditions-btn"
+              class:active={Boolean(activeSavedPreset)}
+              class:open={savedMenuOpen}
+              bind:this={savedTriggerEl}
+              aria-expanded={savedMenuOpen}
+              aria-haspopup="menu"
+              onclick={toggleSavedMenu}
+            >
+              <svg
+                class="preset-bookmark-icon"
+                width="12"
+                height="12"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linejoin="round"
+                aria-hidden="true"
               >
-                {preset.name}
-              </button>
-              <button
-                type="button"
-                class="preset-del"
-                aria-label="{preset.name}を削除"
-                onclick={() => app.deleteSearchPreset(preset.id)}
-              >
-                ×
-              </button>
-            </span>
-          {/each}
+                <path d="M4 2.5h8a.5.5 0 0 1 .5.5v10.5L8 10.75 3.5 13.5V3a.5.5 0 0 1 .5-.5z" />
+              </svg>
+              <span class="saved-conditions-label">
+                {#if activeSavedPreset}
+                  保存した条件: {activeSavedPreset.name}
+                {:else}
+                  保存した条件（{savedSearches.length}）
+                {/if}
+              </span>
+              <span class="saved-caret" aria-hidden="true">▾</span>
+            </button>
+          {/if}
 
           {#if !savingPreset}
             <button
               type="button"
               class="ghost small preset-save-link"
-              onclick={() => (savingPreset = true)}
+              onclick={() => {
+                savedMenuOpen = false;
+                savingPreset = true;
+              }}
             >
               ＋ 今の条件を保存
             </button>
@@ -190,9 +323,9 @@
               <input
                 type="text"
                 bind:value={newPresetName}
-                placeholder="プリセット名…"
+                placeholder="条件名…"
                 class="preset-name-input"
-                aria-label="プリセット名"
+                aria-label="保存する条件名"
               />
               <button type="submit" class="small primary">保存</button>
               <button
@@ -209,6 +342,55 @@
           {/if}
         </div>
       </div>
+
+      {#if savedMenuOpen && savedSearches.length > 0}
+        <div
+          class="saved-menu"
+          role="menu"
+          aria-label="保存した条件"
+          bind:this={savedMenuEl}
+          style="top: {savedMenuPos.top}px; left: {savedMenuPos.left}px;"
+        >
+          <div class="saved-menu-header">
+            <span>保存した条件</span>
+            <span class="muted">{savedSearches.length}件</span>
+          </div>
+          <ul class="saved-menu-list">
+            {#each savedSearches as preset (preset.id)}
+              {@const isActive = activeSavedPreset?.id === preset.id}
+              {@const isEmpty = isEmptyCondition(preset.query)}
+              <li class="saved-menu-row" class:active={isActive}>
+                <button
+                  type="button"
+                  class="saved-menu-apply"
+                  role="menuitem"
+                  title={preset.name}
+                  onclick={() => applySavedPreset(preset)}
+                >
+                  <span class="saved-menu-check" aria-hidden="true">{isActive ? '✓' : ''}</span>
+                  <span class="saved-menu-name">{preset.name}</span>
+                  {#if isEmpty}
+                    <span
+                      class="saved-menu-empty-tag"
+                      title="参照していたタグ・カテゴリ・置き場が削除されたか、条件が空です"
+                    >
+                      条件なし
+                    </span>
+                  {/if}
+                </button>
+                <button
+                  type="button"
+                  class="saved-menu-del"
+                  aria-label="{preset.name}を削除"
+                  onclick={() => removeSavedPreset(preset.id)}
+                >
+                  削除
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {/if}
     {/if}
 
     <div class="toolbar">
@@ -458,18 +640,178 @@
     font-weight: 600;
   }
 
-  .preset-saved-wrap {
-    display: inline-flex;
-    align-items: center;
+  .preset-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border-strong);
+    margin: 0 2px;
+    flex-shrink: 0;
   }
 
-  .preset-del {
+  .saved-conditions-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: var(--font-size-small);
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: border-color var(--duration-fast), background var(--duration-fast);
+  }
+
+  .saved-conditions-btn:hover,
+  .saved-conditions-btn.open {
+    background: var(--surface);
+    border-color: var(--text-muted);
+  }
+
+  .saved-conditions-btn.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .saved-conditions-label {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .preset-bookmark-icon {
+    flex-shrink: 0;
+    opacity: 0.8;
+  }
+
+  .saved-conditions-btn.active .preset-bookmark-icon {
+    opacity: 1;
+    fill: currentColor;
+  }
+
+  .saved-caret {
+    font-size: 11px;
+    opacity: 0.75;
+    line-height: 1;
+  }
+
+  .saved-menu {
+    position: fixed;
+    z-index: 80;
+    width: 264px;
+    max-width: calc(100vw - 16px);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+
+  .saved-menu-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    font-size: var(--font-size-tiny);
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .saved-menu-list {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    max-height: 280px;
+    overflow-y: auto;
+  }
+
+  .saved-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .saved-menu-row:hover {
+    background: var(--surface-2);
+  }
+
+  .saved-menu-row.active {
+    background: var(--accent-soft);
+  }
+
+  .saved-menu-apply {
+    flex: 1;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
     border: none;
+    border-radius: var(--radius-small);
+    background: transparent;
+    color: var(--text);
+    font-size: var(--font-size-small);
+    text-align: left;
+    padding: 7px 6px;
+    min-height: 36px;
+    cursor: pointer;
+  }
+
+  .saved-menu-row.active .saved-menu-apply {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .saved-menu-check {
+    width: 14px;
+    flex-shrink: 0;
+    text-align: center;
+    font-size: 12px;
+  }
+
+  .saved-menu-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .saved-menu-empty-tag {
+    flex-shrink: 0;
+    font-size: 10px;
+    line-height: 1.2;
+    padding: 1px 5px;
+    border-radius: var(--radius-small);
+    background: var(--warning-soft);
+    color: var(--warning);
+    border: 1px solid var(--warning);
+    font-weight: 500;
+  }
+
+  .saved-menu-del {
+    flex-shrink: 0;
+    border: none;
+    border-radius: var(--radius-small);
     background: transparent;
     color: var(--text-muted);
+    font-size: var(--font-size-tiny);
+    padding: 4px 8px;
+    min-height: 28px;
     cursor: pointer;
-    padding: 2px 6px;
-    min-height: 32px;
+    transition: background var(--duration-fast), color var(--duration-fast);
+  }
+
+  .saved-menu-del:hover {
+    background: var(--danger-soft);
+    color: var(--danger);
   }
 
   .preset-save-link {
@@ -593,9 +935,18 @@
     }
 
     .preset-chip,
-    .preset-saved-wrap,
+    .saved-conditions-btn,
     .preset-save-link {
       flex-shrink: 0;
+    }
+
+    .saved-menu-apply {
+      min-height: 44px;
+    }
+
+    .saved-menu-del {
+      min-height: 36px;
+      padding: 4px 10px;
     }
 
     .toolbar {

@@ -131,6 +131,16 @@ export function formatExpiryLabel(exp: ExpiryDate, now: Date = new Date()): stri
   return exp;
 }
 
+/** モバイル一覧など狭い幅向けの短縮期限ラベル。詳細日数はツールチップや詳細画面で確認する。 */
+export function formatCompactExpiryLabel(exp: ExpiryDate, now: Date = new Date()): string {
+  const days = daysUntilExpiry(exp, now);
+  if (days === null) return exp;
+  if (days < 0) return `${exp} 超過`;
+  if (days === 0) return `${exp} 今日`;
+  if (days <= 90) return `${exp} あと${days}日`;
+  return exp;
+}
+
 export interface AttentionSummary {
   expired: number;
   soon: number;

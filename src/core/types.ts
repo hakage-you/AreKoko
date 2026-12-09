@@ -192,11 +192,35 @@ export interface Drawing {
   items: ItemDrawing[];
 }
 
+export type SavedSearchExpiryFilter = 'expired' | 'expired-or-soon' | 'has-expiry';
+export type SavedSearchStockFilter = 'low' | 'zero' | 'managed';
+export type SavedSearchSort = 'default' | 'name' | 'expiry-asc' | 'qty-asc' | 'updated-desc';
+
+export interface SavedSearchQuery {
+  text?: string;
+  category?: Id | null;
+  tags?: { ids: Id[]; mode: 'all' | 'any' };
+  place?: Id;
+  unsetOnly?: boolean;
+  storageOnly?: boolean;
+  expiry?: SavedSearchExpiryFilter;
+  stock?: SavedSearchStockFilter;
+  sort?: SavedSearchSort;
+}
+
+export interface SavedSearch {
+  id: Id;
+  name: string;
+  query: SavedSearchQuery;
+}
+
 export interface ArekokoDocument {
   app: 'arekoko';
   schemaVersion: number;
   membership: Membership;
   drawing: Drawing;
+  /** 文書に紐づく保存済み検索条件（オプショナル）。 */
+  savedSearches?: SavedSearch[];
 }
 
 /** 所属の層の要素の種類。IDを引いて分かる種類（設計 6.2）。 */

@@ -2,6 +2,7 @@ import type { Area, ArekokoDocument, Id, Kuukan, KuukanDrawing, Marker, Partitio
 import { OpError, type OpContext, type OpResult, type Relocation } from '../core/ops/common';
 import { relocateItems } from '../core/relocate';
 import { validateDocument } from '../core/validate';
+import { pruneSavedSearches } from '../core/ops/savedSearches';
 import { displayName } from '../core/places';
 import { NAMELESS_NAME } from '../core/constants';
 import type { Draft } from './draft';
@@ -320,7 +321,7 @@ export function confirmDraft(
   const itemsInKuukan = new Set(docAfterRelocate.membership.items.filter(i => placesInKuukan.has(i.place)).map(i => i.id));
   const finalItemDrawings =
     draftKd.length > 0 ? docAfterRelocate.drawing.items : docAfterRelocate.drawing.items.filter(d => !itemsInKuukan.has(d.item));
-  const finalDoc: ArekokoDocument = {
+  const finalDoc: ArekokoDocument = pruneSavedSearches({
     ...docAfterRelocate,
     membership: {
       ...docAfterRelocate.membership,
@@ -334,7 +335,7 @@ export function confirmDraft(
       markers: finalMarkers,
       items: finalItemDrawings,
     },
-  };
+  });
 
   const violations = validateDocument(finalDoc);
   if (violations.length > 0) {

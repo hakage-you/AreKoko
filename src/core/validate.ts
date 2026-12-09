@@ -75,9 +75,17 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
   for (const c of doc.membership.categories) recordId(c.id);
   for (const t of doc.membership.tags) recordId(t.id);
   for (const m of doc.drawing.markers) recordId(m.id);
+  for (const s of doc.savedSearches ?? []) recordId(s.id);
 
   // Nil UUID は未設定のクウカン専用（詳細設計 4.3）。
-  const others = [doc.membership.areas, doc.membership.items, doc.membership.categories, doc.membership.tags, doc.drawing.markers];
+  const others = [
+    doc.membership.areas,
+    doc.membership.items,
+    doc.membership.categories,
+    doc.membership.tags,
+    doc.drawing.markers,
+    doc.savedSearches ?? [],
+  ];
   if (others.some(list => list.some(e => e.id === NIL_ID))) {
     violations.push({
       code: 'reservedId',
@@ -558,6 +566,57 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
           ids: [idr.item],
         });
       }
+    }
+  }
+
+  // 5. 保存済み検索条件（savedSearches）の参照整合性検査
+  for (const s of doc.savedSearches ?? []) {
+    if (!s.name || s.name.trim().length === 0) {
+      violations.push({
+        code: 'savedSearchEmptyName',
+        message: '保存した検索条件の名前が空です',
+        ids: [s.id],
+      });
+    }
+    const q = s.query;
+    if (typeof q.category === 'string' && !categoryById.has(q.category)) {
+      violations.push({
+        code: 'savedSearchCategoryMissing',
+        message: `保存した条件「${s.name}」のカテゴリが存在しません`,
+        ids: [s.id, q.category],
+      });
+    }
+    if (q.tags) {
+      const seenTags = new Set<Id>();
+      for (const tid of q.tags.ids) {
+        if (!tagById.has(tid)) {
+          violations.push({
+            code: 'savedSearchTagMissing',
+            message: `保存した条件「${s.name}」のタグが存在しません`,
+            ids: [s.id, tid],
+          });
+        } else if (seenTags.has(tid)) {
+          violations.push({
+            code: 'savedSearchTagDuplicate',
+            message: `保存した条件「${s.name}」に重複したタグがあります`,
+            ids: [s.id, tid],
+          });
+        } else {
+          seenTags.add(tid);
+        }
+      }
+    }
+    if (
+      typeof q.place === 'string' &&
+      q.place !== NIL_ID &&
+      !kuukanById.has(q.place) &&
+      !areaById.has(q.place)
+    ) {
+      violations.push({
+        code: 'savedSearchPlaceMissing',
+        message: `保存した条件「${s.name}」の置き場が存在しません`,
+        ids: [s.id, q.place],
+      });
     }
   }
 

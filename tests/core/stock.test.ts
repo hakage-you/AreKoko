@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   daysUntilExpiry,
+  formatCompactExpiryLabel,
   formatExpiryLabel,
   getEarliestExpiry,
   getExpiryStatus,
@@ -57,6 +58,12 @@ describe('core/stock', () => {
     expect(formatExpiryLabel('2026-12-08', now)).toBe('2026-12-08（今日まで）');
     expect(formatExpiryLabel('2026-12', now)).toBe('2026-12（あと23日）');
     expect(formatExpiryLabel('2027-06-01', now)).toBe('2027-06-01');
+
+    expect(formatCompactExpiryLabel('2026-12-07', now)).toBe('2026-12-07 超過');
+    expect(formatCompactExpiryLabel('2026-12-08', now)).toBe('2026-12-08 今日');
+    expect(formatCompactExpiryLabel('2026-12', now)).toBe('2026-12 あと23日');
+    expect(formatCompactExpiryLabel('2027-06-01', now)).toBe('2027-06-01');
+    expect(formatCompactExpiryLabel('invalid', now)).toBe('invalid');
 
     const itemDefault: Item = {
       id: 'i1',

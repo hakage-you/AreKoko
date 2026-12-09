@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { autofocus } from '../actions';
   import { getApp } from '../context';
   import type { Id, Tag } from '../../core/types';
@@ -65,10 +66,12 @@
   let showPlacePicker = $state(false);
   let showCategoryPicker = $state(false);
   let showTagPicker = $state(false);
+  let bodyEl = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     const _currentId = id;
     isAddingLot = false;
+    bodyEl?.scrollTo({ top: 0 });
   });
 
   $effect(() => {
@@ -140,6 +143,9 @@
     if (!item) return;
     if (enabled) {
       openAddLot();
+      void tick().then(() => {
+        bodyEl?.scrollTo({ top: 0, behavior: 'smooth' });
+      });
     } else {
       isAddingLot = false;
       const savedQty = isConsumable ? (totalQty ?? 0) : undefined;
@@ -415,7 +421,7 @@
       </button>
     </div>
 
-    <div class="body">
+    <div class="body" bind:this={bodyEl}>
       <!-- クイック操作カード（消耗品または期限ロットがあるときだけ上部に表示） -->
       {#if isConsumable || (item.lots && item.lots.length > 0)}
         <section class="quick-stock-card">
@@ -471,6 +477,144 @@
               </button>
             {/if}
           </div>
+        </section>
+      {/if}
+
+      <!-- 期限ごとの在庫（クイック操作カード直下に配置し、消費・補充・ロット追加をスクロールなしで完結） -->
+      {#if isExpiryManaged}
+        <section class="section">
+          <div class="section-header">
+            <span class="section-label">期限ごとの在庫（近い順）</span>
+            {#if !isAddingLot}
+              <button type="button" class="small ghost" onclick={openAddLot}>
+                ＋ 追加
+              </button>
+            {/if}
+          </div>
+
+          {#if sortedLots.length === 0}
+            <p class="muted small">登録された期限はありません</p>
+          {:else}
+            <ul class="lot-list">
+              {#each sortedLots as lot, index (index)}
+                {@const days = lot.expiresAt ? daysUntilExpiry(lot.expiresAt) : null}
+                {@const isExp = days !== null && days < 0}
+                {@const isSoon = days !== null && days >= 0 && days <= effectiveWarnDays}
+                <li class="lot-row">
+                  <span
+                    class="lot-date"
+                    class:is-expired={isExp}
+                    class:is-soon={isSoon}
+                  >
+                    {lot.expiresAt ? formatExpiryLabel(lot.expiresAt) : '期限未設定'}
+                  </span>
+                  <div class="lot-controls">
+                    {#if isConsumable}
+                      <button
+                        type="button"
+                        class="mini-step"
+                        onclick={() =>
+                          app.apply((doc, ctx) =>
+                            adjustItemQty(doc, id, -1, { lotIndex: index }, ctx),
+                          )}
+                        aria-label="このロットを1減らす"
+                      >
+                        −
+                      </button>
+                      <span class="lot-qty">{lot.qty ?? 0}</span>
+                      <button
+                        type="button"
+                        class="mini-step"
+                        onclick={() =>
+                          app.apply((doc, ctx) =>
+                            adjustItemQty(doc, id, 1, { lotIndex: index }, ctx),
+                          )}
+                        aria-label="このロットを1増やす"
+                      >
+                        +
+                      </button>
+                    {/if}
+                    <button
+                      type="button"
+                      class="small danger ghost"
+                      onclick={() => app.apply((doc, ctx) => removeItemLot(doc, id, index, ctx))}
+                    >
+                      削除
+                    </button>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+
+          {#if isAddingLot}
+            <div class="add-lot-form">
+              <div class="granularity-row">
+                <span class="small muted">入力単位:</span>
+                <div class="seg-group">
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    class:active={dateGranularity === 'month'}
+                    onclick={() => switchGranularity('month')}
+                  >
+                    年月のみ
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    class:active={dateGranularity === 'day'}
+                    onclick={() => switchGranularity('day')}
+                  >
+                    年月日
+                  </button>
+                </div>
+              </div>
+              <div class="add-lot-inputs">
+                {#if dateGranularity === 'month'}
+                  <input type="month" bind:value={newExpiryInput} aria-label="期限（年月）" />
+                {:else}
+                  <input type="date" bind:value={newExpiryInput} aria-label="期限（年月日）" />
+                {/if}
+                {#if isConsumable}
+                  <label class="qty-inline">
+                    <span>個数</span>
+                    <input type="number" min="1" bind:value={newLotQtyInput} class="narrow-input" />
+                  </label>
+                {/if}
+              </div>
+              <div class="add-lot-actions">
+                <button type="button" class="small primary" onclick={commitAddLot}>
+                  期限を追加
+                </button>
+                <button type="button" class="small" onclick={() => (isAddingLot = false)}>
+                  キャンセル
+                </button>
+              </div>
+            </div>
+          {/if}
+
+          <details class="advanced-details">
+            <summary class="advanced-summary">
+              詳細設定：何日前から知らせるか{#if item.warnDays ?? item.stock?.warnDays}（現在 {item.warnDays ?? item.stock?.warnDays} 日前）{/if}
+            </summary>
+            <div class="inline-setting-row">
+              <div class="inline-setting-control">
+                <input
+                  id="item-warn-days"
+                  type="number"
+                  min="1"
+                  max="365"
+                  placeholder={`既定: ${$app.defaultWarnDays}`}
+                  value={item.warnDays ?? item.stock?.warnDays ?? ''}
+                  onchange={(e) => updateWarnDays(e.currentTarget.value)}
+                  class="narrow-input"
+                  aria-label="何日前から知らせるか"
+                />
+                <span class="small muted">日前から「間近」として表示</span>
+              </div>
+            </div>
+          </details>
         </section>
       {/if}
 
@@ -678,144 +822,6 @@
           </label>
         </div>
       </section>
-
-      <!-- 期限ごとの在庫 -->
-      {#if isExpiryManaged}
-        <section class="section">
-          <div class="section-header">
-            <span class="section-label">期限ごとの在庫（近い順）</span>
-            {#if !isAddingLot}
-              <button type="button" class="small ghost" onclick={openAddLot}>
-                ＋ 追加
-              </button>
-            {/if}
-          </div>
-
-          {#if sortedLots.length === 0}
-            <p class="muted small">登録された期限はありません</p>
-          {:else}
-            <ul class="lot-list">
-              {#each sortedLots as lot, index (index)}
-                {@const days = lot.expiresAt ? daysUntilExpiry(lot.expiresAt) : null}
-                {@const isExp = days !== null && days < 0}
-                {@const isSoon = days !== null && days >= 0 && days <= effectiveWarnDays}
-                <li class="lot-row">
-                  <span
-                    class="lot-date"
-                    class:is-expired={isExp}
-                    class:is-soon={isSoon}
-                  >
-                    {lot.expiresAt ? formatExpiryLabel(lot.expiresAt) : '期限未設定'}
-                  </span>
-                  <div class="lot-controls">
-                    {#if isConsumable}
-                      <button
-                        type="button"
-                        class="mini-step"
-                        onclick={() =>
-                          app.apply((doc, ctx) =>
-                            adjustItemQty(doc, id, -1, { lotIndex: index }, ctx),
-                          )}
-                        aria-label="このロットを1減らす"
-                      >
-                        −
-                      </button>
-                      <span class="lot-qty">{lot.qty ?? 0}</span>
-                      <button
-                        type="button"
-                        class="mini-step"
-                        onclick={() =>
-                          app.apply((doc, ctx) =>
-                            adjustItemQty(doc, id, 1, { lotIndex: index }, ctx),
-                          )}
-                        aria-label="このロットを1増やす"
-                      >
-                        +
-                      </button>
-                    {/if}
-                    <button
-                      type="button"
-                      class="small danger ghost"
-                      onclick={() => app.apply((doc, ctx) => removeItemLot(doc, id, index, ctx))}
-                    >
-                      削除
-                    </button>
-                  </div>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-
-          {#if isAddingLot}
-            <div class="add-lot-form">
-              <div class="granularity-row">
-                <span class="small muted">入力単位:</span>
-                <div class="seg-group">
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    class:active={dateGranularity === 'month'}
-                    onclick={() => switchGranularity('month')}
-                  >
-                    年月のみ
-                  </button>
-                  <button
-                    type="button"
-                    class="seg-btn"
-                    class:active={dateGranularity === 'day'}
-                    onclick={() => switchGranularity('day')}
-                  >
-                    年月日
-                  </button>
-                </div>
-              </div>
-              <div class="add-lot-inputs">
-                {#if dateGranularity === 'month'}
-                  <input type="month" bind:value={newExpiryInput} aria-label="期限（年月）" />
-                {:else}
-                  <input type="date" bind:value={newExpiryInput} aria-label="期限（年月日）" />
-                {/if}
-                {#if isConsumable}
-                  <label class="qty-inline">
-                    <span>個数</span>
-                    <input type="number" min="1" bind:value={newLotQtyInput} class="narrow-input" />
-                  </label>
-                {/if}
-              </div>
-              <div class="add-lot-actions">
-                <button type="button" class="small primary" onclick={commitAddLot}>
-                  期限を追加
-                </button>
-                <button type="button" class="small" onclick={() => (isAddingLot = false)}>
-                  キャンセル
-                </button>
-              </div>
-            </div>
-          {/if}
-
-          <details class="advanced-details">
-            <summary class="advanced-summary">
-              詳細設定：何日前から知らせるか{#if item.warnDays ?? item.stock?.warnDays}（現在 {item.warnDays ?? item.stock?.warnDays} 日前）{/if}
-            </summary>
-            <div class="inline-setting-row">
-              <div class="inline-setting-control">
-                <input
-                  id="item-warn-days"
-                  type="number"
-                  min="1"
-                  max="365"
-                  placeholder={`既定: ${$app.defaultWarnDays}`}
-                  value={item.warnDays ?? item.stock?.warnDays ?? ''}
-                  onchange={(e) => updateWarnDays(e.currentTarget.value)}
-                  class="narrow-input"
-                  aria-label="何日前から知らせるか"
-                />
-                <span class="small muted">日前から「間近」として表示</span>
-              </div>
-            </div>
-          </details>
-        </section>
-      {/if}
 
       <!-- ストック設定 -->
       {#if isConsumable}

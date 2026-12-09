@@ -27,9 +27,9 @@ import {
   DEFAULT_AI_SETTINGS,
   type AiSettings,
   type AppSettings,
-  type SearchPreset,
   type ThemeMode,
 } from '../file/settings';
+import { addSavedSearch, deleteSavedSearch, pruneQueryForDoc } from '../core/ops/savedSearches';
 import { DEFAULT_WARN_DAYS } from '../core/stock';
 import { sampleDocument } from '../core/sample';
 import type { SearchQuery } from '../search/search';
@@ -117,7 +117,6 @@ export interface AppState {
   supportsOverwrite: boolean;
   theme: ThemeMode;
   defaultWarnDays: number;
-  searchPresets: SearchPreset[];
   ai: AiSettings;
   editor: EditorTarget | null;     // screen が 'editor' のときだけ
   view: ViewTarget | null;         // screen が 'view' のとき（と、そこから開いたクウカン編集の間）だけ
@@ -178,7 +177,6 @@ export class AppStore {
       supportsOverwrite: deps.supportsFileSystemAccess(),
       theme: 'system',
       defaultWarnDays: DEFAULT_WARN_DAYS,
-      searchPresets: [],
       ai: { ...DEFAULT_AI_SETTINGS },
       editor: null,
       view: null,
@@ -242,7 +240,6 @@ export class AppStore {
       autosave: settings.autosave,
       theme,
       defaultWarnDays: settings.defaultWarnDays ?? DEFAULT_WARN_DAYS,
-      searchPresets: settings.searchPresets ?? [],
       ai: settings.ai ? { ...settings.ai } : { ...DEFAULT_AI_SETTINGS },
       recent,
       supportsOverwrite: this.deps.supportsFileSystemAccess(),
@@ -302,7 +299,7 @@ export class AppStore {
   }
 
   async openSampleDocument(): Promise<void> {
-    const doc = sampleDocument();
+    const doc = sampleDocument(new Date());
     const text = serializeDocument(doc);
     const backend = new MemoryBackend('見本.json', text, false);
     const stat: FileStat = { lastModified: Date.now() };
@@ -517,6 +514,7 @@ export class AppStore {
     const exists = new Set(doc.membership.items.map(it => it.id));
     const detail = this._state.detail !== null && exists.has(this._state.detail) ? this._state.detail : null;
     const selection = new Set([...this._state.selection].filter(id => exists.has(id)));
+    const query = pruneQueryForDoc(doc, this._state.query);
     // 編集中のクウカンがなくなったら一覧へ
     const ed = this._state.editor;
     const editorGone = ed?.kind === 'kuukan' && !doc.membership.kuukans.some(k => k.id === ed.kuukan);
@@ -524,6 +522,7 @@ export class AppStore {
       ...this.viewAfterChange(doc),
       ...(editorGone ? { screen: 'kuukans' as const, editor: null, view: null } : {}),
       doc,
+      query,
       saveStatus: this.session.status,
       dirty: this.session.dirty,
       canUndo: this.history.canUndo,
@@ -683,27 +682,25 @@ export class AppStore {
     this.updateState({ ai: next });
   }
 
-  saveSearchPreset(name: string, query: SearchQuery): void {
+  saveSearchPreset(name: string, query: SearchQuery): Id | null {
     const trimmed = name.trim();
-    if (!trimmed) return;
-    const preset: SearchPreset = {
-      id: this.deps.newId(),
-      name: trimmed,
-      query: { ...query },
-    };
-    const nextPresets = [...this._state.searchPresets, preset];
-    const settings = this.deps.loadSettings();
-    this.deps.saveSettings({ ...settings, searchPresets: nextPresets });
-    this.updateState({ searchPresets: nextPresets });
-    this.showToast('info', `プリセット「${trimmed}」を保存しました`);
+    if (!trimmed || !this._state.doc) return null;
+    let createdId: Id | null = null;
+    this.apply((doc, ctx) => {
+      const res = addSavedSearch(doc, { name: trimmed, query }, ctx);
+      createdId = res.created[0] ?? null;
+      return res;
+    });
+    if (createdId) {
+      this.showToast('info', `検索条件「${trimmed}」を保存しました`);
+    }
+    return createdId;
   }
 
   deleteSearchPreset(id: string): void {
-    const nextPresets = this._state.searchPresets.filter(p => p.id !== id);
-    if (nextPresets.length === this._state.searchPresets.length) return;
-    const settings = this.deps.loadSettings();
-    this.deps.saveSettings({ ...settings, searchPresets: nextPresets });
-    this.updateState({ searchPresets: nextPresets });
+    if (!this._state.doc) return;
+    if (!(this._state.doc.savedSearches ?? []).some((s) => s.id === id)) return;
+    this.apply((doc) => deleteSavedSearch(doc, id));
   }
 
   openAttentionInSearch(mode: 'expiring' | 'low'): void {

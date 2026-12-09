@@ -2,6 +2,7 @@
 
 import type { Id, ArekokoDocument, Item } from './types';
 import { touch, type OpContext, type Relocation } from './ops/common';
+import { pruneSavedSearches } from './ops/savedSearches';
 import { kuukanOfPlace } from './places';
 
 /**
@@ -122,7 +123,7 @@ export function removeKuukan(
   const d = result.doc;
   return {
     ...result,
-    doc: {
+    doc: pruneSavedSearches({
       ...d,
       membership: {
         ...d.membership,
@@ -135,7 +136,7 @@ export function removeKuukan(
         partitions: d.drawing.partitions.filter(p => !mapping.has(p.area)),
         markers: d.drawing.markers.filter(m => m.kuukan !== kuukan),
       },
-    },
+    }),
   };
 }
 

@@ -8,7 +8,12 @@
     "app": { "const": "arekoko", "description": "常に \"arekoko\"。" },
     "schemaVersion": { "const": 1, "description": "形式のバージョン番号。" },
     "membership": { "$ref": "#/$defs/membership" },
-    "drawing": { "$ref": "#/$defs/drawing" }
+    "drawing": { "$ref": "#/$defs/drawing" },
+    "savedSearches": {
+      "type": "array",
+      "description": "文書に紐づく保存済み検索条件。省略可。",
+      "items": { "$ref": "#/$defs/savedSearch" }
+    }
   },
   "$defs": {
     "id": {
@@ -253,6 +258,36 @@
         "item": { "$ref": "#/$defs/id" },
         "shape": { "$ref": "#/$defs/shape" },
         "rotation": { "$ref": "#/$defs/rotation" }
+      }
+    },
+    "savedSearch": {
+      "type": "object",
+      "description": "保存済みの検索条件。この文書内のカテゴリ・タグ・置き場のIDを参照できる。",
+      "required": ["id", "name", "query"],
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "name": { "type": "string", "minLength": 1 },
+        "query": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string" },
+            "category": { "$ref": "#/$defs/nullableId" },
+            "tags": {
+              "type": "object",
+              "required": ["ids", "mode"],
+              "properties": {
+                "ids": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+                "mode": { "enum": ["all", "any"] }
+              }
+            },
+            "place": { "$ref": "#/$defs/id" },
+            "unsetOnly": { "type": "boolean" },
+            "storageOnly": { "type": "boolean" },
+            "expiry": { "enum": ["expired", "expired-or-soon", "has-expiry"] },
+            "stock": { "enum": ["low", "zero", "managed"] },
+            "sort": { "enum": ["default", "name", "expiry-asc", "qty-asc", "updated-desc"] }
+          }
+        }
       }
     }
   }

@@ -1,15 +1,7 @@
 // アプリの設定（localStorage）。
 // 詳細設計UI 2.4、設計 8.7、原則7。
 
-import type { SearchQuery } from '../search/search';
-
 export type ThemeMode = 'system' | 'light' | 'dark';
-
-export interface SearchPreset {
-  id: string;
-  name: string;
-  query: SearchQuery;
-}
 
 export type ByokProviderId = 'gemini' | 'openai' | 'anthropic';
 export type ByokThinkingSetting = '' | 'minimal' | 'low' | 'medium' | 'high';
@@ -42,7 +34,6 @@ export interface AppSettings {
   autosave: boolean;
   theme?: ThemeMode;
   defaultWarnDays?: number;
-  searchPresets?: SearchPreset[];
   ai?: AiSettings;
 }
 
@@ -101,20 +92,6 @@ export function loadSettings(storage?: Storage): AppSettings {
         parsed.defaultWarnDays >= 1
       ) {
         result.defaultWarnDays = parsed.defaultWarnDays;
-      }
-      if (Array.isArray(parsed.searchPresets)) {
-        const validPresets = parsed.searchPresets.filter(
-          (p: unknown): p is SearchPreset =>
-            !!p &&
-            typeof p === 'object' &&
-            typeof (p as SearchPreset).id === 'string' &&
-            typeof (p as SearchPreset).name === 'string' &&
-            !!(p as SearchPreset).query &&
-            typeof (p as SearchPreset).query === 'object',
-        );
-        if (validPresets.length > 0) {
-          result.searchPresets = validPresets;
-        }
       }
       if (parsed.ai && typeof parsed.ai === 'object') {
         const aiObj = parsed.ai as Record<string, unknown>;
