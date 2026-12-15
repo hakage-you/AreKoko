@@ -127,7 +127,7 @@
   // 説明ページの場所（アプリと同じ場所の ai.md。詳細設計 段階7 F3）
   const aiPageUrl = new URL('ai.md', document.baseURI).href;
   const llmsUrl = new URL('llms.txt', document.baseURI).href;
-  const askText = `${llmsUrl} を読んで、アレココの文書の編集ルールを確認してください。そのうえで、添付する文書（JSON）に以下の持ち物を追加し、編集後のJSONファイルを返してください。
+  const askText = `${llmsUrl} を読んで、アレココの JSON 編集ルールを確認してください。そのうえで、添付する JSON ファイルに以下のモノを追加し、編集後の JSON ファイルを返してください。
 
 【追加したいモノのリスト例】
 - 名前: ハサミ, 置き場: デスク周り, カテゴリ: 文具, タグ: 仕事
@@ -137,7 +137,7 @@
   async function copyAsk(): Promise<void> {
     try {
       await navigator.clipboard.writeText(askText);
-      app.showToast('info', 'AIへの頼み方をコピーしました');
+      app.showToast('info', '指示文をコピーしました');
     } catch {
       app.showToast('error', 'コピーできませんでした。下の文を選んでコピーしてください');
     }
@@ -180,7 +180,7 @@
           </button>
         </div>
         <p class="setting-description">
-          画面の配色（ライト・ダークモード）を切り替えます。この設定はこのブラウザに保存されます。
+          ライトとダークの配色を切り替えます。この設定はこのブラウザに保存されます。
         </p>
       </div>
     </section>
@@ -217,7 +217,7 @@
 
       <div class="setting-item">
         <label class="setting-field-label" for="settings-warn-days">
-          期限が近いと知らせる日数（既定）
+          期限の通知日数
         </label>
         <div class="warn-days-row">
           <input
@@ -238,9 +238,9 @@
     </section>
 
     <section class="settings-section">
-      <h2 class="section-title">AI インテグレーション（オプトイン）</h2>
+      <h2 class="section-title">AI 連携</h2>
       <p class="setting-description">
-        すべて初期状態ではオフです。有効にした機能だけ画面にボタンが表示されます。
+        初期状態ではすべてオフです。有効にした機能だけ画面にボタンが表示されます。
       </p>
 
       <div class="setting-item">
@@ -251,10 +251,10 @@
             onchange={(e) =>
               app.setAiSettings({ ...$app.ai, diffPatch: e.currentTarget.checked })}
           />
-          <span class="setting-field-label">外部 AI 連携（差分パッチのコピペ）</span>
+          <span class="setting-field-label">コピペで AI 連携</span>
         </label>
         <p class="setting-description">
-          ChatGPT / Gemini / Claude などの外部 AI に渡すプロンプトをコピーし、返ってきた JSON 差分をプレビュー付きで取り込みます。
+          ChatGPT・Gemini・Claude などの外部 AI へ渡す指示文をコピーし、返ってきた JSON 差分をプレビュー付きで取り込みます。
         </p>
       </div>
 
@@ -266,10 +266,10 @@
             onchange={(e) =>
               app.setAiSettings({ ...$app.ai, byok: e.currentTarget.checked })}
           />
-          <span class="setting-field-label">AI API 直接連携（自分の API キーを使用）</span>
+          <span class="setting-field-label">API キーで AI 直接連携</span>
         </label>
         <p class="setting-description">
-          API キーをブラウザ（localStorage）に保存し、Gemini / OpenAI / Anthropic の外部 API へ直接送信して画像付き登録や在庫相談を行います。
+          ご自身の API キーをこのブラウザ内に保存し、Gemini・OpenAI・Anthropic の API へ直接送信して画像付き登録や在庫相談を行います。
         </p>
 
         {#if $app.ai.byok}
@@ -422,7 +422,7 @@
                       thinking: e.currentTarget.value as ByokThinkingLevel,
                     })}
                 >
-                  <option value="">指定しない（モデル既定）</option>
+                  <option value="">モデルの既定値</option>
                   <option value="minimal">minimal</option>
                   <option value="low">low</option>
                   <option value="medium">medium</option>
@@ -469,22 +469,22 @@
     </section>
 
     <section class="settings-section">
-      <h2 class="section-title">AIに持ち物を登録させたい方向けのガイド</h2>
+      <h2 class="section-title">外部 AI での一括登録手順</h2>
       <details class="ai-guide-details">
         <summary class="ai-guide-summary">手順と指示文のテンプレートを見る</summary>
         <div class="ai-guide-content">
           <p class="ai-lead">
-            ChatGPTなどの外部AIサービスをご自身でお使いの方で、持ち物データをまとめて追加したい場合の手順です。<br />
-            <span class="muted small">※ 本アプリ自体が外部AIと通信したり、データを学習に利用したりすることはありません。</span>
+            ChatGPT などの外部 AI サービスを使って、モノのデータをまとめて追加したい場合の手順です。<br />
+            <span class="muted small">※ 本アプリ自体が外部 AI と通信したり、データを学習に利用したりすることはありません。</span>
           </p>
 
           <div class="ai-steps">
             <div class="ai-step">
               <span class="step-num">STEP 1</span>
               <div class="step-body">
-                <strong>ファイルの複製（バックアップ）を取る</strong>
+                <strong>ファイルのバックアップを取る</strong>
                 <p class="step-desc">
-                  編集前の安全のため、上の「別の名前で保存」などを使って、現在のファイルのバックアップを手元に残しておいてください。
+                  編集前の安全のため、上の「別の名前で保存」を使って現在のファイルのバックアップを手元に残しておきます。
                 </p>
               </div>
             </div>
@@ -492,9 +492,9 @@
             <div class="ai-step">
               <span class="step-num">STEP 2</span>
               <div class="step-body">
-                <strong>手元のAIに指示文とファイル（JSON）を渡す</strong>
+                <strong>手元の AI に指示文とファイルを渡す</strong>
                 <p class="step-desc">
-                  下のボタンで指示文をコピーし、追加したいモノを書き添えて、保存したファイル（JSON）と一緒にAIへ渡します。
+                  下のボタンで指示文をコピーし、追加したいモノを書き添えて、保存した JSON ファイルと一緒に AI へ渡します。
                 </p>
               </div>
             </div>
@@ -502,9 +502,9 @@
             <div class="ai-step">
               <span class="step-num">STEP 3</span>
               <div class="step-body">
-                <strong>AIが編集したファイルを本アプリで開く</strong>
+                <strong>AI が編集したファイルを本アプリで開く</strong>
                 <p class="step-desc">
-                  AIから返ってきたJSONファイルを、アレココの「ファイルを開く」で読み込みます。AIが追加した内容は、読み込み時に一覧で確認できます。
+                  AI から返ってきた JSON ファイルを、アレココの「ファイルを開く」で読み込みます。AI が追加した内容は、読み込み時に一覧で確認できます。
                 </p>
               </div>
             </div>
@@ -512,7 +512,7 @@
 
           <div class="ai-template-box">
             <div class="ai-template-header">
-              <span class="template-label">AIへの指示文（プロンプト）</span>
+              <span class="template-label">AI への指示文</span>
               <button type="button" class="primary small" onclick={copyAsk}>指示文をコピー</button>
             </div>
             <pre class="ai-ask">{askText}</pre>
@@ -520,7 +520,7 @@
 
           <div class="ai-more-info">
             <a class="ai-spec-link" href={aiPageUrl} target="_blank" rel="noopener">
-              詳しい仕様書（ai.md）を開く ↗
+              AI 向け仕様書を開く ↗
             </a>
           </div>
         </div>

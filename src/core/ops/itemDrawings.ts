@@ -69,11 +69,11 @@ export function setItemDrawing(
   const kuukanId = kuukanOfPlace(doc, itemObj.place);
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukanId);
   if (!kd) {
-    throw new OpError('noDrawing', 'モノの置き場が属するクウカンに描画がありません');
+    throw new OpError('noDrawing', 'モノの置き場があるクウカンにかたちがありません');
   }
 
   if (!isValidShape(input.shape)) {
-    throw new OpError('invalidInput', 'モノの描画の形状が正しくありません');
+    throw new OpError('invalidInput', 'モノの配置の形が正しくありません');
   }
 
   if (
@@ -135,7 +135,7 @@ export function moveItemDrawing(
 
   const existing = doc.drawing.items.find(d => d.item === item);
   if (!existing) {
-    throw new OpError('notFound', `モノの描画が見つかりません: ${item}`);
+    throw new OpError('notFound', `モノの配置が見つかりません: ${item}`);
   }
 
   const itemObj = doc.membership.items.find(it => it.id === item);
@@ -179,7 +179,7 @@ export function rotateItemDrawing(
 
   const existing = doc.drawing.items.find(d => d.item === item);
   if (!existing) {
-    throw new OpError('notFound', `モノの描画が見つかりません: ${item}`);
+    throw new OpError('notFound', `モノの配置が見つかりません: ${item}`);
   }
 
   const nextRot = (((existing.rotation + step) % 8) + 8) % 8 as Rotation;
@@ -211,7 +211,7 @@ export function reshapeItemDrawing(
 ): OpResult {
   const existing = doc.drawing.items.find(d => d.item === item);
   if (!existing) {
-    throw new OpError('notFound', `モノの描画が見つかりません: ${item}`);
+    throw new OpError('notFound', `モノの配置が見つかりません: ${item}`);
   }
 
   const itemObj = doc.membership.items.find(it => it.id === item);
@@ -220,7 +220,7 @@ export function reshapeItemDrawing(
   }
 
   if (!isValidShape(shape)) {
-    throw new OpError('invalidInput', 'モノの描画の形状が正しくありません');
+    throw new OpError('invalidInput', 'モノの配置の形が正しくありません');
   }
 
   const center = shapeCenter(shape);
@@ -253,7 +253,7 @@ export function removeItemDrawing(
 ): OpResult {
   const existing = doc.drawing.items.find(d => d.item === item);
   if (!existing) {
-    throw new OpError('notFound', `モノの描画が見つかりません: ${item}`);
+    throw new OpError('notFound', `モノの配置が見つかりません: ${item}`);
   }
 
   return {

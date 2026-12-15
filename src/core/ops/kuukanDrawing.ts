@@ -28,7 +28,7 @@ export function stretchKuukan(
 
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukan);
   if (!kd) {
-    throw new OpError('noDrawing', 'クウカンの描画情報がありません');
+    throw new OpError('noDrawing', 'クウカンにかたちがありません');
   }
 
   if (input.axis !== 'x' && input.axis !== 'y') {
@@ -110,7 +110,7 @@ export function setRealSize(
 
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukan);
   if (!kd) {
-    throw new OpError('noDrawing', 'クウカンの描画情報がありません');
+    throw new OpError('noDrawing', 'クウカンにかたちがありません');
   }
 
   if (

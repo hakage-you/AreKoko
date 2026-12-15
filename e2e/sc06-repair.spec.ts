@@ -70,7 +70,7 @@ test('SC-06 壊れたファイルを開いて、修復を承認する', async ({
 
   await test.step('SC-06-5 修復メモを消す → 詳細から消え、ファイルからも消える', async () => {
     const detail = page.getByLabel('モノの詳細');
-    await detail.getByRole('button', { name: '消す', exact: true }).click();
+    await detail.getByRole('button', { name: '削除', exact: true }).click();
     await expect(detail).not.toContainText('修復メモ');
     await waitSaved(page);
     const saved = JSON.parse((await readFile(page, FILE)).text);

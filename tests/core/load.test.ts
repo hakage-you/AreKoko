@@ -424,7 +424,7 @@ describe('analyzeDocument', () => {
         expect(res.repairs.some(r => r.code === 'markerInvalid')).toBe(true);
         expect(res.doc.drawing.markers.length).toBe(0);
         const k = res.doc.membership.kuukans.find(x => x.id === kuukanId)!;
-        expect(k.notices?.[0]?.text).toBe('読み込み時の修復で、マーカー「柱」の描画に問題があったため外しました');
+        expect(k.notices?.[0]?.text).toBe('読み込み時の修復で、マーカー「柱」の配置に問題があったため外しました');
       }
     });
 

@@ -94,13 +94,13 @@ export function analyzeDocument(input: string | unknown, ctx: LoadContext): Load
   if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) {
     return {
       kind: 'refused',
-      reasons: [{ code: 'notArekoko', message: 'アレココの文書ではありません' }],
+      reasons: [{ code: 'notArekoko', message: 'アレココのファイルではありません' }],
     };
   }
   if (doc.app !== APP) {
     return {
       kind: 'refused',
-      reasons: [{ code: 'notArekoko', message: 'アレココの文書ではありません' }],
+      reasons: [{ code: 'notArekoko', message: 'アレココのファイルではありません' }],
     };
   }
   if (typeof doc.schemaVersion !== 'number' || !Number.isInteger(doc.schemaVersion)) {
@@ -112,7 +112,7 @@ export function analyzeDocument(input: string | unknown, ctx: LoadContext): Load
   if (doc.schemaVersion > SCHEMA_VERSION) {
     return {
       kind: 'refused',
-      reasons: [{ code: 'newerVersion', message: '新しいバージョンのアレココで作成された文書です' }],
+      reasons: [{ code: 'newerVersion', message: '新しいバージョンのアレココで作成されたファイルです' }],
     };
   }
   if (doc.schemaVersion < 1) {

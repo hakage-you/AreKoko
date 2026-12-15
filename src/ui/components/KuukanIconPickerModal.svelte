@@ -164,11 +164,9 @@
             <div class="preview-title">{displayName}</div>
             <div class="preview-label muted small">
               {#if hasDrawing && !previewIcon}
-                図面プレビュー（既定）
-              {:else if iconType === 'svg'}
-                アイコンプレビュー（SVG）
+                配置図プレビュー
               {:else}
-                アイコンプレビュー（文字）
+                アイコンプレビュー
               {/if}
             </div>
           </div>
@@ -179,8 +177,8 @@
         <div class="drawing-info-box">
           <span class="info-badge">かたちあり</span>
           <p class="small muted">
-            アイコンを設定すると、図面の代わりにカスタムアイコンが表示されます。<br />
-            「図面の表示に戻す」でいつでも図面に戻せます（図面データはそのまま保持されます）。
+            アイコンを設定すると、配置図の代わりにカスタムアイコンが表示されます。<br />
+            「配置図の表示に戻す」でいつでも元に戻せます。かたちのデータはそのまま保持されます。
           </p>
         </div>
       {/if}
@@ -193,7 +191,7 @@
           class:active={iconType === 'char'}
           onclick={() => (iconType = 'char')}
         >
-          文字（1文字）
+          1文字
         </button>
         <button
           type="button"
@@ -208,7 +206,7 @@
       <!-- 文字の設定 -->
       {#if iconType === 'char'}
         <div class="form-section">
-          <label for="char-input" class="section-label">表示する文字（1文字）</label>
+          <label for="char-input" class="section-label">表示する1文字</label>
           <div class="char-input-row">
             <input
               id="char-input"
@@ -234,7 +232,7 @@
             {/if}
           </div>
           <p class="muted small hint">
-            未入力の場合は、クウカン名の頭文字（{initialChar}）が自動的に使われます。
+            未入力のときは、クウカン名の頭文字「{initialChar}」が使われます。
           </p>
         </div>
       {:else}
@@ -277,9 +275,9 @@
             type="button"
             class="color-dot none-dot"
             class:is-active={!bgColor}
-            title="色なし（既定）"
+            title="色なし"
             onclick={() => (bgColor = null)}
-            aria-label="色なし（既定）"
+            aria-label="色なし"
           >
             <span class="diagonal-line"></span>
           </button>
@@ -330,7 +328,7 @@
               textColor = null;
             }}
           >
-            自動（見やすい色）
+            自動
           </button>
           <button
             type="button"
@@ -390,7 +388,7 @@
         onclick={handleReset}
         disabled={!kuukan.icon && !isCustomized}
       >
-        {hasDrawing ? '図面の表示に戻す' : '初期設定に戻す'}
+        {hasDrawing ? '配置図の表示に戻す' : '初期設定に戻す'}
       </button>
       <div class="footer-actions">
         <button type="button" onclick={onClose}>キャンセル</button>

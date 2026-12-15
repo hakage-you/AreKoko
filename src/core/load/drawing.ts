@@ -53,14 +53,14 @@ export function repairDrawing(
         const name = getKuukanDisplayName(k, itemMap);
         repairs.push({
           code: 'kuukanDrawingInvalid',
-          message: `クウカン「${name}」：描画に問題があるため、このクウカンの描画を外します`,
+          message: `クウカン「${name}」：配置図に問題があるため、このクウカンのかたちを外します`,
           target: { kind: 'kuukan', id: k.id },
         });
         notices.addNotice(k, 'kuukanDrawingInvalid');
       } else {
         repairs.push({
           code: 'drawingDropped',
-          message: '参照先が見つからない描画を外します',
+          message: '参照先が見つからない配置図のデータを外します',
         });
       }
     } else {
@@ -80,7 +80,7 @@ export function repairDrawing(
       } else {
         repairs.push({
           code: 'drawingDropped',
-          message: '参照先が見つからない描画を外します',
+          message: '参照先が見つからない配置図のデータを外します',
         });
       }
     } else {
@@ -98,14 +98,14 @@ export function repairDrawing(
         const name = getKuukanDisplayName(k, itemMap);
         repairs.push({
           code: 'markerInvalid',
-          message: `クウカン「${name}」：マーカー「${m.name}」の描画に問題があるため外します`,
+          message: `クウカン「${name}」：マーカー「${m.name}」の配置に問題があるため外します`,
           target: { kind: 'kuukan', id: k.id },
         });
         notices.addNotice(k, 'markerInvalid', getMarkerInvalidNoticeText(m.name));
       } else {
         repairs.push({
           code: 'drawingDropped',
-          message: '参照先が見つからない描画を外します',
+          message: '参照先が見つからない配置図のデータを外します',
         });
       }
     } else {
@@ -122,14 +122,14 @@ export function repairDrawing(
       if (it) {
         repairs.push({
           code: 'itemDrawingInvalid',
-          message: `モノ「${it.name}」：描画に問題があるため外します`,
+          message: `モノ「${it.name}」：配置に問題があるため外します`,
           target: { kind: 'item', id: it.id },
         });
         notices.addNotice(it, 'itemDrawingInvalid');
       } else {
         repairs.push({
           code: 'drawingDropped',
-          message: '参照先が見つからない描画を外します',
+          message: '参照先が見つからない配置図のデータを外します',
         });
       }
     } else {
@@ -152,14 +152,14 @@ export function repairDrawing(
     if (!kid) {
       repairs.push({
         code: 'drawingDropped',
-        message: '参照先が見つからない描画を外します',
+        message: '参照先が見つからない配置図のデータを外します',
       });
       continue;
     }
     if (kid === NIL_ID) {
       repairs.push({
         code: 'unsetHasDrawing',
-        message: '未設定のクウカンの描画を外します',
+        message: '未設定のクウカンのかたちを外します',
         target: { kind: 'kuukan', id: NIL_ID },
       });
       continue;
@@ -169,7 +169,7 @@ export function repairDrawing(
     if (!k) {
       repairs.push({
         code: 'drawingDropped',
-        message: '参照先が見つからない描画を外します',
+        message: '参照先が見つからない配置図のデータを外します',
       });
       continue;
     }
@@ -179,7 +179,7 @@ export function repairDrawing(
       const name = getKuukanDisplayName(k, itemMap);
       repairs.push({
         code: 'kuukanDrawingInvalid',
-        message: `クウカン「${name}」：描画に問題があるため、このクウカンの描画を外します`,
+        message: `クウカン「${name}」：配置図に問題があるため、このクウカンのかたちを外します`,
         target: { kind: 'kuukan', id: kid },
       });
       notices.addNotice(k, 'kuukanDrawingInvalid');
@@ -192,7 +192,7 @@ export function repairDrawing(
       const name = getKuukanDisplayName(k, itemMap);
       repairs.push({
         code: 'kuukanDrawingInvalid',
-        message: `クウカン「${name}」：描画に問題があるため、このクウカンの描画を外します`,
+        message: `クウカン「${name}」：配置図に問題があるため、このクウカンのかたちを外します`,
         target: { kind: 'kuukan', id: kid },
       });
       notices.addNotice(k, 'kuukanDrawingInvalid');
@@ -213,7 +213,7 @@ export function repairDrawing(
     if (!areaId || resolvedChildren.some(c => c === null)) {
       repairs.push({
         code: 'drawingDropped',
-        message: '参照先が見つからない描画を外します',
+        message: '参照先が見つからない配置図のデータを外します',
       });
       continue;
     }
@@ -232,7 +232,7 @@ export function repairDrawing(
           const name = getKuukanDisplayName(k, itemMap);
           repairs.push({
             code: 'partitionMismatch',
-            message: `クウカン「${name}」：仕切りの記録がエリアと合わないため、このクウカンの描画を外します`,
+            message: `クウカン「${name}」：仕切りの記録がエリアと合わないため、このクウカンのかたちを外します`,
             target: { kind: 'kuukan', id: kuukanId },
           });
           notices.addNotice(k, 'partitionMismatch');
@@ -240,7 +240,7 @@ export function repairDrawing(
       } else {
         repairs.push({
           code: 'drawingDropped',
-          message: '参照先が見つからない描画を外します',
+          message: '参照先が見つからない配置図のデータを外します',
         });
       }
       continue;
@@ -264,7 +264,7 @@ export function repairDrawing(
         const name = getKuukanDisplayName(k, itemMap);
         repairs.push({
           code: 'partitionMismatch',
-          message: `クウカン「${name}」：仕切りの記録がエリアと合わないため、このクウカンの描画を外します`,
+          message: `クウカン「${name}」：仕切りの記録がエリアと合わないため、このクウカンのかたちを外します`,
           target: { kind: 'kuukan', id: kid },
         });
         notices.addNotice(k, 'partitionMismatch');
@@ -309,7 +309,7 @@ export function repairDrawing(
         const name = getKuukanDisplayName(k, itemMap);
         repairs.push({
           code: 'partitionMismatch',
-          message: `クウカン「${name}」：仕切りの記録がエリアと合わないため、このクウカンの描画を外します`,
+          message: `クウカン「${name}」：仕切りの記録がエリアと合わないため、このクウカンのかたちを外します`,
           target: { kind: 'kuukan', id: kid },
         });
         notices.addNotice(k, 'partitionMismatch');
@@ -333,7 +333,7 @@ export function repairDrawing(
     if (!kid) {
       repairs.push({
         code: 'drawingDropped',
-        message: '参照先が見つからない描画を外します',
+        message: '参照先が見つからない配置図のデータを外します',
       });
       continue;
     }
@@ -347,14 +347,14 @@ export function repairDrawing(
         const name = getKuukanDisplayName(k, itemMap);
         repairs.push({
           code: 'markerInvalid',
-          message: `クウカン「${name}」：マーカー「${m.name}」の描画に問題があるため外します`,
+          message: `クウカン「${name}」：マーカー「${m.name}」の配置に問題があるため外します`,
           target: { kind: 'kuukan', id: kid },
         });
         notices.addNotice(k, 'markerInvalid', getMarkerInvalidNoticeText(m.name));
       } else {
         repairs.push({
           code: 'drawingDropped',
-          message: '参照先が見つからない描画を外します',
+          message: '参照先が見つからない配置図のデータを外します',
         });
       }
       continue;
@@ -365,7 +365,7 @@ export function repairDrawing(
         const name = getKuukanDisplayName(k, itemMap);
         repairs.push({
           code: 'markerInvalid',
-          message: `クウカン「${name}」：マーカー「${m.name}」の描画に問題があるため外します`,
+          message: `クウカン「${name}」：マーカー「${m.name}」の配置に問題があるため外します`,
           target: { kind: 'kuukan', id: kid },
         });
         notices.addNotice(k, 'markerInvalid', getMarkerInvalidNoticeText(m.name));
@@ -392,7 +392,7 @@ export function repairDrawing(
     if (!iid) {
       repairs.push({
         code: 'drawingDropped',
-        message: '参照先が見つからない描画を外します',
+        message: '参照先が見つからない配置図のデータを外します',
       });
       continue;
     }
@@ -400,7 +400,7 @@ export function repairDrawing(
     if (!it) {
       repairs.push({
         code: 'drawingDropped',
-        message: '参照先が見つからない描画を外します',
+        message: '参照先が見つからない配置図のデータを外します',
       });
       continue;
     }
@@ -409,7 +409,7 @@ export function repairDrawing(
     if (count > 1) {
       repairs.push({
         code: 'itemDrawingInvalid',
-        message: `モノ「${it.name}」：描画に問題があるため外します`,
+        message: `モノ「${it.name}」：配置に問題があるため外します`,
         target: { kind: 'item', id: iid },
       });
       notices.addNotice(it, 'itemDrawingInvalid');
@@ -424,7 +424,7 @@ export function repairDrawing(
     if (!validKuukanDrawings.has(kuukanId)) {
       repairs.push({
         code: 'itemDrawingInvalid',
-        message: `モノ「${it.name}」：描画に問題があるため外します`,
+        message: `モノ「${it.name}」：配置に問題があるため外します`,
         target: { kind: 'item', id: iid },
       });
       notices.addNotice(it, 'itemDrawingInvalid');
@@ -434,7 +434,7 @@ export function repairDrawing(
     if (!isValidShape(itd.shape)) {
       repairs.push({
         code: 'itemDrawingInvalid',
-        message: `モノ「${it.name}」：描画に問題があるため外します`,
+        message: `モノ「${it.name}」：配置に問題があるため外します`,
         target: { kind: 'item', id: iid },
       });
       notices.addNotice(it, 'itemDrawingInvalid');

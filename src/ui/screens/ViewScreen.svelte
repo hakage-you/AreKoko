@@ -34,6 +34,12 @@
     }
   });
 
+  $effect(() => {
+    if ($app.tutorial) {
+      app.setTutorialUiHint({ placingTarget: ui.attachTarget !== null });
+    }
+  });
+
   function handleEditKuukan(): void {
     if (kuukan) {
       app.openKuukanEditor(kuukan);
@@ -116,8 +122,9 @@
               <button
                 type="button"
                 class="small primary placing-active-btn"
+                data-tutorial="view-placing-done-btn"
                 onclick={handleTogglePlacing}
-                title="モノの配置を終了して閲覧画面に戻ります"
+                title="モノの配置を終了してクウカン閲覧に戻ります"
               >
                 配置を終了
               </button>
@@ -125,8 +132,9 @@
               <button
                 type="button"
                 class="small placing-btn"
+                data-tutorial="view-placing-btn"
                 onclick={handleTogglePlacing}
-                title="配置図の上にモノのマーク（点や長方形）を配置・移動します"
+                title="配置図の上にモノのマークを配置・移動します"
               >
                 モノを配置
               </button>
@@ -199,7 +207,7 @@
                 <div class="card-body">
                   <h3 class="card-title">このクウカンにはまだかたちがありません</h3>
                   <p class="card-desc">
-                    クウカンのかたちを作ると、部屋や収納の中でのモノの位置を視覚的に管理できるようになります。
+                    クウカンのかたちを作ると、部屋や収納の中でのモノの位置を配置図で管理できるようになります。
                   </p>
                 </div>
                 {#if kuukan}
@@ -208,7 +216,7 @@
                     class="primary small"
                     onclick={handleRedraw}
                   >
-                    編集
+                    かたちを作る
                   </button>
                 {/if}
               </div>

@@ -114,7 +114,7 @@ export function addMarker(
 
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukan);
   if (!kd) {
-    throw new OpError('noDrawing', 'クウカンの描画情報がありません');
+    throw new OpError('noDrawing', 'クウカンにかたちがありません');
   }
 
   if (typeof input.name !== 'string') {

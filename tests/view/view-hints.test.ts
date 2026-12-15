@@ -48,7 +48,7 @@ describe('computeViewHint', () => {
     expect(hint.how).toBe('置きたい場所をクリックしてください。');
     expect(hint.shortWhat).toBe('「懐中電灯」');
     expect(hint.shortHow).toBe('置きたい場所をタップして配置');
-    expect(hint.actionText).toBe('クリック（タップ）で配置');
+    expect(hint.actionText).toBe('クリックで配置');
   });
 
   it('四角ツールでモノを新規配置する時、ドラッグの案内を返す', () => {
@@ -65,7 +65,7 @@ describe('computeViewHint', () => {
     expect(hint.how).toBe('配置図の上をドラッグして大きさと位置を指定してください。');
     expect(hint.shortWhat).toBe('「防災リュック」');
     expect(hint.shortHow).toBe('配置図をドラッグして四角で配置');
-    expect(hint.actionText).toBe('ドラッグして描画');
+    expect(hint.actionText).toBe('ドラッグして配置');
   });
 
   it('四角ツールでドラッグ操作中の時は、マウスを離すと配置される案内を返す', () => {

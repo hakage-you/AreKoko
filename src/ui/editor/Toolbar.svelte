@@ -25,8 +25,8 @@
     id: 'select',
     label: '選ぶ',
     icon: 'M4 2v11l3-3 2.2 4.6 1.6-.8L8.6 9.3H13z',
-    what: 'エリア・仕切りの線・マーカーを選びます',
-    how: '押すと選ばれ、横（スマホでは下）の欄で変更できます。外形やマーカーの辺のツマミをドラッグすると直接伸縮できます。線やマーカーもドラッグで動かせます。',
+    what: 'エリアの区画・仕切り・マーカーを選びます',
+    how: '押すと選ばれ、横または下のパネルで変更できます。輪郭やマーカーの辺のツマミをドラッグすると伸縮でき、線やマーカーもドラッグで動かせます。',
   };
 
   const SPLIT: ToolGroup = {
@@ -50,34 +50,34 @@
   };
 
   const MARKER: ToolGroup = {
-    title: 'マーカーを置く',
+    title: '目印マーカー',
     tools: [
       {
         id: 'markerPoint',
-        label: '点',
+        label: '点マーカー',
         icon: 'M8 5a3 3 0 1 1 0 6a3 3 0 1 1 0-6z',
         what: 'ドアやコンセントなどの目印を、点で置きます',
-        how: '置きたい所を押してください。名前は横（スマホでは下）の欄で変えられます。',
+        how: '置きたい所を押してください。名前は横または下のパネルで変えられます。',
       },
       {
         id: 'markerRect',
-        label: '長方形',
+        label: '四角マーカー',
         icon: 'M3 4h10v8H3z',
         what: '柱や窓などの目印を、長方形で置きます',
-        how: '図の上をドラッグして範囲を描いてください。名前は横（スマホでは下）の欄で変えられます。',
+        how: '配置図の上をドラッグして範囲を描いてください。名前は横または下のパネルで変えられます。',
       },
     ],
   };
 
   const OUTLINE: ToolGroup = {
-    title: '外形を変える',
+    title: 'かたちを変える',
     tools: [
       {
         id: 'outlineStep',
         label: '段差を足す',
         icon: 'M2 2h12v6H9v6H2z',
-        what: '外形の辺に段差を付けて、L字などの形にします',
-        how: '段差を付けたい辺の上を押し、辺と直角の向き（内か外）へドラッグしてください。押した位置から、近いほうの角までが動きます。辺の伸縮は「選ぶ」のツマミで直接行えます。',
+        what: '輪郭の辺に段差を付けて、L字などの形にします',
+        how: '段差を付けたい辺の上を押し、内側か外側へ直角にドラッグしてください。押した位置から近い角までが動きます。辺の伸縮は「選ぶ」のツマミで直接行えます。',
       },
     ],
   };
@@ -88,14 +88,14 @@
       label: 'マーカーの辺を動かす',
       icon: '',
       what: '選んだマーカーの辺を動かします',
-      how: 'マーカーの辺を押したまま、動かしたい方へドラッグしてください。終わったら、横（スマホでは下）の欄の同じボタンをもう一度押します。',
+      how: 'マーカーの辺を押したまま、動かしたい方へドラッグしてください。終わったら横または下のパネルの同じボタンをもう一度押します。',
     },
     markerStep: {
       id: 'markerStep',
       label: 'マーカーに段差を足す',
       icon: '',
       what: '選んだマーカーに段差を付けて、L字などの形にします',
-      how: 'マーカーの辺の上を押し、辺と直角の向きへドラッグしてください。終わったら、横（スマホでは下）の欄の同じボタンをもう一度押します。',
+      how: 'マーカーの辺の上を押し、辺と直角の向きへドラッグしてください。終わったら横または下のパネルの同じボタンをもう一度押します。',
     },
   };
 
@@ -154,8 +154,11 @@
     </div>
 
     {#each groups as g (g.title)}
-      <div class="tool-group">
-        <span class="group-title">{g.title}{g === OUTLINE ? '（下書きだけ）' : ''}</span>
+      <div
+        class="tool-group"
+        data-tutorial={g.title === 'エリアに分ける' ? 'editor-split-tools' : g.title === '目印マーカー' ? 'editor-marker-tools' : undefined}
+      >
+        <span class="group-title">{g.title}</span>
         <div class="group-buttons">
           {#each g.tools as t (t.id)}
             {@render toolButton(t)}
@@ -195,8 +198,14 @@
     gap: 2px;
   }
 
+  .tool-group + .tool-group {
+    border-left: 1px solid var(--border);
+    padding-left: var(--space-4);
+  }
+
   .group-title {
     font-size: 11px;
+    font-weight: 600;
     color: var(--text-muted);
     padding-left: 2px;
     white-space: nowrap;

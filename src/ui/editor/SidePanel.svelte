@@ -378,7 +378,7 @@
   <!-- 選択したものの詳細 -->
   {#if ui.selectedMarkers.length > 1}
     <section class="panel-section active-selection" use:attention={ui.selectedMarkers.join(',')}>
-      <div class="section-title">選んだマーカー（{ui.selectedMarkers.length}個）</div>
+      <div class="section-title">選んだマーカー {ui.selectedMarkers.length}個</div>
       <div class="field-block">
         <div class="group-label">整列</div>
         <div class="btn-grid">
@@ -432,7 +432,7 @@
           class="small danger ghost"
           onclick={handleDeleteMultipleMarkers}
         >
-          まとめて消す
+          まとめて削除
         </button>
       </div>
     </section>
@@ -498,14 +498,14 @@
             class="small ghost"
             onclick={() => handleRotateMarker(-1)}
           >
-            左へ 45°
+            左へ45°
           </button>
           <button
             type="button"
             class="small ghost"
             onclick={() => handleRotateMarker(1)}
           >
-            右へ 45°
+            右へ45°
           </button>
         </div>
       </div>
@@ -516,13 +516,13 @@
           class="small danger ghost"
           onclick={handleDeleteSingleMarker}
         >
-          消す
+          削除
         </button>
       </div>
     </section>
   {:else if ui.selectedLine}
     <section class="panel-section active-selection" use:attention={`${ui.selectedLine?.node}:${ui.selectedLine?.lineIndex}`}>
-      <div class="section-title">選んだ仕切りの線</div>
+      <div class="section-title">選んだ仕切り</div>
       {#if selectedLineInfo}
         <div class="selected-line-details">
           <div class="selected-line-summary">
@@ -547,7 +547,7 @@
           class="small danger ghost"
           onclick={handleDeleteSelectedLine}
         >
-          この線を消す
+          この仕切りを削除
         </button>
       </div>
     </section>
@@ -624,8 +624,8 @@
             onclick={handleDeleteAreaPartition}
           >
             {isSelectedKuukan
-              ? 'クウカン全体を分けている仕切りを消す'
-              : 'このエリアを分けている仕切りを消す'}
+              ? 'クウカン全体の仕切りを削除'
+              : 'このエリアの仕切りを削除'}
           </button>
         </div>
       {:else if selectedAreaPartition}
@@ -633,7 +633,7 @@
         <p class="muted small">
           {isSelectedKuukan
             ? 'クウカン全体'
-            : 'このエリア'}は{selectedAreaPartition.at.length}本の線で分けられています。消したい線を図で押して選んでください。
+            : 'このエリア'}は{selectedAreaPartition.at.length}本の線で分けられています。削除したい線を配置図上で選んでください。
         </p>
       {/if}
     </section>
@@ -641,28 +641,31 @@
 
   <!-- クウカン -->
   <section class="panel-section">
-    <div class="section-title">クウカン</div>
+    <div class="section-title">このクウカン</div>
     {#if targetKuukan}
       {#if isDraft}
         <div class="field-block outline-mode-block">
           {#if !hasDrawing}
             <p class="muted small desc-text">
-              かたち（図面）を作らずに確定すると、リストのみで管理するクウカンになります。図面は後からいつでも追加できます。
+              かたちを作らずに確定すると、リストだけで管理するクウカンになります。かたちは後からいつでも作れます。
             </p>
             <button
               type="button"
               class="small"
               onclick={handleAddOutline}
             >
-              かたち（図面）を作る
+              かたちを作る
             </button>
           {:else if canRemoveOutline}
+            <p class="muted small desc-text">
+              かたちを削除すると、リストだけで管理するクウカンになります。
+            </p>
             <button
               type="button"
               class="small ghost"
               onclick={handleRemoveOutline}
             >
-              かたちを削除（リストのみにする）
+              かたちを削除
             </button>
           {/if}
         </div>
@@ -707,7 +710,7 @@
         <div class="icon-setting-row">
           <KuukanThumb
             {doc}
-            {kuukanId}
+            kuukanId={targetKuukan.id}
             isStorage={targetKuukan.owner !== null}
             forceCharIcon={true}
             size={36}

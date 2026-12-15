@@ -52,7 +52,7 @@ export function attachOutline(
 
   const hasDrawing = doc.drawing.kuukans.some(kd => kd.kuukan === kuukan);
   if (hasDrawing) {
-    throw new OpError('invalidInput', '既に描画情報が存在します');
+    throw new OpError('invalidInput', 'すでにクウカンのかたちがあります');
   }
 
   const hasAreas = doc.membership.areas.some(a => a.kuukan === kuukan);
@@ -116,7 +116,7 @@ export function splitAt(
 
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukan);
   if (!kd) {
-    throw new OpError('noDrawing', 'クウカンの描画がありません');
+    throw new OpError('noDrawing', 'クウカンにかたちがありません');
   }
 
   if (
@@ -136,7 +136,7 @@ export function splitAt(
 
   const regionsRes = computeRegions(kd.outline, tree, kuukanPartitions);
   if (!regionsRes.ok) {
-    throw new OpError('invalidInput', `領域の計算に失敗しました: ${regionsRes.reason}`);
+    throw new OpError('invalidInput', `エリアの計算に失敗しました: ${regionsRes.reason}`);
   }
 
   const leafNode = leafAt(regionsRes.regions, tree, point);
@@ -146,12 +146,12 @@ export function splitAt(
 
   const leafPoly = regionsRes.regions.get(leafNode);
   if (!leafPoly) {
-    throw new OpError('notFound', `葉の領域が見つかりません: ${leafNode}`);
+    throw new OpError('notFound', `対象のエリアが見つかりません: ${leafNode}`);
   }
 
   const segment = boundedSegment(leafPoly, axis, point);
   if (segment === null) {
-    throw new OpError('onLine', '仕切り線が領域の境界上にあるか計算できません');
+    throw new OpError('onLine', '仕切り線がエリアの境界上にあるか計算できません');
   }
 
   const isRoot = leafNode === kuukan;
@@ -252,7 +252,7 @@ export function splitEven(
 
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukanId);
   if (!kd) {
-    throw new OpError('noDrawing', 'クウカンの描画がありません');
+    throw new OpError('noDrawing', 'クウカンにかたちがありません');
   }
 
   // 分割されていないエリアであることを確認
@@ -276,16 +276,16 @@ export function splitEven(
 
   const regionsRes = computeRegions(kd.outline, tree, kuukanPartitions);
   if (!regionsRes.ok) {
-    throw new OpError('invalidInput', `領域の計算に失敗しました: ${regionsRes.reason}`);
+    throw new OpError('invalidInput', `エリアの計算に失敗しました: ${regionsRes.reason}`);
   }
 
   const poly = regionsRes.regions.get(node);
   if (!poly) {
-    throw new OpError('notFound', 'エリアの領域が見つかりません');
+    throw new OpError('notFound', 'エリアの範囲が見つかりません');
   }
 
   if (!isRectangle(poly)) {
-    throw new OpError('notRectangle', '領域が長方形ではありません');
+    throw new OpError('notRectangle', 'エリアが長方形ではありません');
   }
 
   const rect = boundingRect(poly);
@@ -293,7 +293,7 @@ export function splitEven(
   const hi = axis === 'x' ? rect.x1 : rect.y1;
   const ats = evenSplitPositions(lo, hi, n);
   if (ats === null) {
-    throw new OpError('tooSmall', '均等分割するには領域が狭すぎます');
+    throw new OpError('tooSmall', '均等分割するにはエリアが狭すぎます');
   }
 
   let seed: Point | undefined;
@@ -302,7 +302,7 @@ export function splitEven(
     const otherHi = axis === 'x' ? rect.y1 : rect.x1;
     const mid = Math.floor((otherLo + otherHi) / 2);
     if (mid <= otherLo || mid >= otherHi) {
-      throw new OpError('tooSmall', '中点が領域の内側にありません');
+      throw new OpError('tooSmall', '中点がエリアの内側にありません');
     }
     seed = axis === 'x' ? [ats[0]!, mid] : [mid, ats[0]!];
   }
@@ -512,16 +512,16 @@ export function deleteLine(
   if (newAt.length === 1) {
     const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukanId);
     if (!kd) {
-      throw new OpError('noDrawing', 'クウカンの描画がありません');
+      throw new OpError('noDrawing', 'クウカンにかたちがありません');
     }
     const { tree, partitions: kuukanPartitions } = kuukanGeometry(doc, kuukanId);
     const regionsRes = computeRegions(kd.outline, tree, kuukanPartitions);
     if (!regionsRes.ok) {
-      throw new OpError('invalidInput', `領域の計算に失敗しました: ${regionsRes.reason}`);
+      throw new OpError('invalidInput', `エリアの計算に失敗しました: ${regionsRes.reason}`);
     }
     const nodePoly = regionsRes.regions.get(node);
     if (!nodePoly) {
-      throw new OpError('notFound', 'エリアの領域が見つかりません');
+      throw new OpError('notFound', 'エリアの範囲が見つかりません');
     }
     const rect = boundingRect(nodePoly);
     if (partition.axis === 'x') {
@@ -623,7 +623,7 @@ export function moveLine(
   const kuukanId = targetKuukan !== undefined ? targetKuukan.id : targetArea!.kuukan;
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukanId);
   if (!kd) {
-    throw new OpError('noDrawing', 'クウカンの描画がありません');
+    throw new OpError('noDrawing', 'クウカンにかたちがありません');
   }
 
   const { tree, partitions: kuukanPartitions } = kuukanGeometry(doc, kuukanId);

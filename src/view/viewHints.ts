@@ -37,10 +37,10 @@ export function computeViewHint(params: ViewHintParams): ViewHint {
   // 1. 通常閲覧モード
   if (!isPlacing) {
     return {
-      what: 'エリアを押すと、そのエリアのモノに絞り込めます',
-      how: 'もう一度押すと元に戻ります。収納を押すと中身を開けます。',
+      what: 'エリアを押すと絞り込めます',
+      how: '収納を押すと中を開けます。位置を動かすときは「モノを配置」を押します。',
       shortWhat: 'エリアで絞り込み',
-      shortHow: '収納を押すと中身を開けます',
+      shortHow: '収納を押すと中を開けます',
       actionText: '',
     };
   }
@@ -67,7 +67,7 @@ export function computeViewHint(params: ViewHintParams): ViewHint {
         how: '配置図の上をドラッグして大きさと位置を指定してください。',
         shortWhat: displayName,
         shortHow: '配置図をドラッグして四角で配置',
-        actionText: 'ドラッグして描画',
+        actionText: 'ドラッグして配置',
       };
     }
 
@@ -77,7 +77,7 @@ export function computeViewHint(params: ViewHintParams): ViewHint {
       how: '置きたい場所をクリックしてください。',
       shortWhat: displayName,
       shortHow: '置きたい場所をタップして配置',
-      actionText: 'クリック（タップ）で配置',
+      actionText: 'クリックで配置',
     };
   }
 
@@ -111,7 +111,7 @@ export function computeViewHint(params: ViewHintParams): ViewHint {
     if (addingStep) {
       return {
         what: `${displayName}に段差を足します`,
-        how: '辺の上を押し、辺と直角の向き（内か外）へドラッグしてください。終わったら「段差を足す」をもう一度押します。',
+        how: '辺の上を押し、内側か外側へ直角にドラッグしてください。終わったら「段差を足す」をもう一度押します。',
         shortWhat: '段差を足す',
         shortHow: '辺を直角の向きへドラッグ',
         actionText: '辺をドラッグ',
@@ -130,8 +130,8 @@ export function computeViewHint(params: ViewHintParams): ViewHint {
 
   // 4. 配置モード・モノ未選択
   return {
-    what: 'モノの配置：配置図の上でモノを配置・移動します',
-    how: '右のリストで「配置する」を押すか、配置図の上のマークを押して選んでください。終わったら右上の「配置を終了」を押します。',
+    what: 'モノの配置',
+    how: '右のリストで「配置する」「位置を変更」を押すか、配置図上のモノを選びます。終わったら「配置を終了」を押します。',
     shortWhat: 'モノの配置',
     shortHow: 'リストまたは配置図のモノを選んでください',
     actionText: '',

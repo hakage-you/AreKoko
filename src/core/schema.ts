@@ -68,7 +68,7 @@ const TYPE_NAMES: Record<string, string> = {
 
 /** "/membership/items/0/name" → "membership.items[0].name" */
 function readablePath(pointer: string): string {
-  if (pointer === '') return '文書全体';
+  if (pointer === '') return 'ファイル全体';
   return pointer
     .split('/')
     .slice(1)

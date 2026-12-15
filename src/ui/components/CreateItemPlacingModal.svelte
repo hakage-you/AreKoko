@@ -139,10 +139,10 @@
 
     <div class="dialog-footer modal-footer">
       <button type="button" class="ghost cancel-btn" onclick={onCancel}>
-        取り消し
+        キャンセル
       </button>
       <button type="button" class="primary submit-btn" onclick={handleSubmit}>
-        作成
+        追加
       </button>
     </div>
   </div>

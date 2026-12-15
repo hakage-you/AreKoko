@@ -65,25 +65,25 @@
     const origin = draft.origin;
     switch (origin.kind) {
       case 'new':
-        return '新しいクウカン（下書き）';
+        return '下書き：新しいクウカン';
       case 'template': {
         const t = TEMPLATE_LIST.find((item) => item.id === origin.template);
-        return `テンプレート：${t?.name ?? origin.template}（下書き）`;
+        return `下書き：${t?.name ?? origin.template}`;
       }
       case 'duplicate': {
         const doc = $app.doc;
         const name = doc ? displayName(doc, origin.source) : '';
-        return `${name}の複製（下書き）`;
+        return `下書き：${name}の複製`;
       }
       case 'storage': {
         const doc = $app.doc;
         const name = doc ? displayName(doc, origin.item) : '';
-        return `${name}を収納にする（下書き）`;
+        return `下書き：${name}を収納にする`;
       }
       case 'redraw': {
         const doc = $app.doc;
         const name = doc ? displayName(doc, origin.source) : '';
-        return `${name}のかたちを編集（下書き）`;
+        return `下書き：${name}のかたちを作る`;
       }
     }
   });
@@ -126,6 +126,12 @@
     app.cancelDraft();
   }
 
+  $effect(() => {
+    if ($app.tutorial) {
+      app.setTutorialUiHint({ editorTool: ui.tool });
+    }
+  });
+
   function handleLeaveEditor() {
     app.leaveEditor();
   }
@@ -145,7 +151,7 @@
     <div class="editor-header-right">
       {#if $app.editor?.kind === 'draft'}
         {#if draftViolations.length === 0}
-          <span class="confirm-note muted small">確定するまで文書は変わりません。確定した後は「元に戻す」で戻せません</span>
+          <span class="confirm-note muted small">確定するまでデータには反映されません。確定した後は「元に戻す」で戻せません。</span>
         {/if}
         {#if draftViolations.length > 0 && cannotConfirmReason}
           <span class="confirm-error-message" title={cannotConfirmReason}>
@@ -166,7 +172,7 @@
             class="primary confirm-draft-btn"
             disabled={draftViolations.length > 0}
             onclick={handleConfirmClick}
-            title="下書きを文書に入れます"
+            title="下書きをデータに反映します"
           >
             確定する
           </button>
@@ -175,8 +181,9 @@
         <button
           type="button"
           class="primary small"
+          data-tutorial="editor-done-btn"
           onclick={handleLeaveEditor}
-          title="編集を終えて、開く前の画面に戻ります（変更はもう文書に入っています）"
+          title="編集を終えて前の画面に戻ります。変更はすでにデータへ反映されています。"
         >
           編集を終了
         </button>
@@ -187,7 +194,7 @@
   <div class="editor-body">
     <div class="editor-center">
       <Toolbar />
-      <div class="canvas-wrapper">
+      <div class="canvas-wrapper" data-tutorial="editor-canvas">
         <Canvas />
         <div class="zoom-float" role="group" aria-label="表示">
           <button type="button" class="small" onclick={() => zoomBy(1.25)} title="拡大します（ホイール・2本指でも）" aria-label="拡大">＋</button>
@@ -202,20 +209,20 @@
             </div>
             <ol>
               {#if !isDraft}
-                <li><b>エリアに分ける</b>：「左右に分ける」「上下に分ける」を選んで、分けたい所を押します。</li>
-                <li><b>仕切りを動かす・消す</b>：「選ぶ」で線を押すと、ドラッグで動かせます。消すのは横（スマホでは下）の欄から。消したエリアのモノは外側のエリアに移ります（先に見せます）。</li>
-                <li><b>名前を変える</b>：エリアを押して、横の欄で。</li>
-                <li><b>外形を変えたいとき</b>：クウカンの一覧の「…」→「複製」で下書きを作り直し、「元と置き換える」で確定します。</li>
-                <li>変更はすぐ文書に入ります。終わったら右上の「編集を終了」。間違えたら「元に戻す」。</li>
+                <li><b>エリアに分ける</b>：「左右に分ける」「上下に分ける」を選んで、分けたい場所を押します。</li>
+                <li><b>仕切りを動かす・削除する</b>：「選ぶ」で線を押すとドラッグで動かせます。削除は横または下のパネルから行えます。消えるエリアのモノは外側のエリアへ移ります。</li>
+                <li><b>名前を変える</b>：エリアを押すと、横または下のパネルで名前を変えられます。</li>
+                <li><b>輪郭を変えたいとき</b>：クウカン一覧の「…」から「複製」を選び、確定時に「元のクウカンを置き換える」を選びます。</li>
+                <li>変更はすぐデータに反映されます。終わったら右上の「編集を終了」を押します。取り消したいときは「元に戻す」を使います。</li>
               {:else if draftHasOutline}
-                <li><b>形を整える</b>：外形の辺をつかんでドラッグすると大きさが変わり、上の「段差を足す」でL字などにできます（長方形のままでもかまいません）。</li>
-                <li><b>エリアに分ける</b>：「左右に分ける」「上下に分ける」を選んで、分けたい所を押します。</li>
-                <li><b>目印を置く</b>（なくてもよい）：ドアや柱は「マーカーを置く」で。</li>
+                <li><b>かたちを整える</b>：輪郭の辺をドラッグすると大きさを変えられます。上の「段差を足す」でL字などの形にもできます。</li>
+                <li><b>エリアに分ける</b>：「左右に分ける」「上下に分ける」を選んで、分けたい場所を押します。</li>
+                <li><b>マーカーを置く</b>：ドアや柱などの目印が必要なら「目印マーカー」から配置できます。</li>
               {:else}
-                <li>外形のない下書きです。このまま確定すると、描画なしのクウカンになります。</li>
+                <li>かたちのない下書きです。このまま確定すると、リストだけで管理するクウカンになります。</li>
               {/if}
               {#if isDraft}
-                <li>できたら右上の<b>「確定する」</b>。確定するまで文書は変わりません。</li>
+                <li>整ったら右上の<b>「確定する」</b>を押します。確定するまで本体のデータは変わりません。</li>
               {/if}
             </ol>
           </div>
@@ -256,7 +263,7 @@
             class="choice-card"
             onclick={handleConfirmKeep}
           >
-            <div class="choice-title">元を残す（複製）</div>
+            <div class="choice-title">コピーとして作成</div>
             <div class="choice-desc muted small">
               元のクウカンを残したまま、新しいクウカンとして保存します。
             </div>
@@ -266,7 +273,7 @@
             class="choice-card choice-danger"
             onclick={handleConfirmReplace}
           >
-            <div class="choice-title">元と置き換える（作り直し）</div>
+            <div class="choice-title">元のクウカンを置き換える</div>
             <div class="choice-desc muted small">
               元のクウカンをこの下書きで置き換えます。消えるエリアの中身は引き継がれます。
             </div>

@@ -25,7 +25,7 @@ export function validateKuukanDrawing(
 ): ComputeRegionsResult {
   const kd = doc.drawing.kuukans.find(k => k.kuukan === kuukan);
   if (!kd) {
-    return { ok: false, reason: 'クウカンの描画情報がありません' };
+    return { ok: false, reason: 'クウカンにかたちがありません' };
   }
 
   const outlineRes = validateOutline(kd.outline);
@@ -55,7 +55,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
   const schema = checkSchema(doc);
   const schemaIssues = [
     ...schema.fatal.map(f => f.message),
-    ...(schema.dropDrawing ? ['描画の層の形式が正しくありません'] : []),
+    ...(schema.dropDrawing ? ['配置図データの形式が正しくありません'] : []),
     ...[...schema.dropCollections].map(c => `drawing.${c} の形式が正しくありません`),
     ...[...schema.dropElements].flatMap(([c, idx]) => [...idx].map(i => `drawing.${c}[${i}] の形式が正しくありません`)),
   ];
@@ -144,7 +144,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
   if (unsetHasDrawing) {
     violations.push({
       code: 'unsetHasDrawing',
-      message: '未設定のクウカンに描画情報が存在します',
+      message: '未設定のクウカンにかたちが設定されています',
       ids: [NIL_ID],
     });
   }
@@ -398,7 +398,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
     if (!kuukanById.has(kd.kuukan)) {
       violations.push({
         code: 'kuukanDrawingMissingKuukan',
-        message: 'クウカンの描画が指すクウカンが見つかりません',
+        message: 'かたちが指すクウカンが見つかりません',
         ids: [kd.kuukan],
       });
     }
@@ -409,7 +409,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
       if (seenKuukanDrawing.has(kd.kuukan)) {
         violations.push({
           code: 'duplicateKuukanDrawing',
-          message: `${kuukanLabel}に重複した描画があります`,
+          message: `${kuukanLabel}に重複したかたちがあります`,
           ids: [kd.kuukan],
         });
       } else {
@@ -483,7 +483,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
     } else if (!drawingKuukanIds.has(pKuukanId)) {
       violations.push({
         code: 'partitionMismatch',
-        message: '描画のないクウカンに仕切りがあります',
+        message: 'かたちのないクウカンに仕切りがあります',
         ids: [p.area],
       });
     }
@@ -493,7 +493,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
     if (!drawingKuukanIds.has(m.kuukan)) {
       violations.push({
         code: 'markerKuukanNoDrawing',
-        message: `マーカー「${m.name}」のクウカンに描画がありません`,
+        message: `マーカー「${m.name}」のクウカンにかたちがありません`,
         ids: [m.id, m.kuukan],
       });
     }
@@ -519,14 +519,14 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
     if (!it) {
       violations.push({
         code: 'itemDrawingMissingItem',
-        message: 'モノの描画が指すモノが見つかりません',
+        message: 'モノの配置が指すモノが見つかりません',
         ids: [idr.item],
       });
     } else {
       if (seenItemDrawing.has(idr.item)) {
         violations.push({
           code: 'duplicateItemDrawing',
-          message: `モノ「${it.name}」に重複した描画があります`,
+          message: `モノ「${it.name}」に重複した配置があります`,
           ids: [idr.item],
         });
       } else {
@@ -546,7 +546,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
       if (placeKuukanId === null || !drawingKuukanIds.has(placeKuukanId)) {
         violations.push({
           code: 'itemDrawingKuukanNoDrawing',
-          message: `モノ「${it.name}」の置き場が属するクウカンに描画がありません`,
+          message: `モノ「${it.name}」の置き場があるクウカンにかたちがありません`,
           ids: [idr.item],
         });
       }
@@ -554,7 +554,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
       if (!isValidShape(idr.shape)) {
         violations.push({
           code: 'invalidItemDrawingShape',
-          message: `モノ「${it.name}」の描画の形が正しくありません`,
+          message: `モノ「${it.name}」の配置の形が正しくありません`,
           ids: [idr.item],
         });
       }
@@ -562,7 +562,7 @@ export function validateDocument(doc: ArekokoDocument): Violation[] {
       if (!Number.isInteger(idr.rotation) || idr.rotation < 0 || idr.rotation > 7) {
         violations.push({
           code: 'invalidRotation',
-          message: `モノ「${it.name}」の描画の回転が正しくありません`,
+          message: `モノ「${it.name}」の配置の回転が正しくありません`,
           ids: [idr.item],
         });
       }

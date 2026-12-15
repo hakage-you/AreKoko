@@ -426,7 +426,7 @@
 
       <div class="modal-body">
         {#if !doc}
-          <p class="muted">ドキュメントが開かれていません。</p>
+          <p class="muted">ファイルが開かれていません。</p>
         {:else}
           {#if hasExternal && hasByok}
             <div class="mode-tabs" role="tablist">
@@ -441,7 +441,7 @@
                   resetPreview();
                 }}
               >
-                API 連携（画像・メモ）
+                API 連携
               </button>
               <button
                 type="button"
@@ -454,7 +454,7 @@
                   resetPreview();
                 }}
               >
-                コピペ連携（外部チャット）
+                コピペ連携
               </button>
             </div>
           {/if}
@@ -462,9 +462,9 @@
           {#if mode === 'external'}
             <div class="section-block">
               <div class="step-row">
-                <span class="step-label">1. 今の棚リストと手順をコピーして外部 AI に渡す</span>
+                <span class="step-label">1. 今の置き場・モノ一覧と手順をコピーして外部 AI に渡す</span>
                 <button type="button" class="secondary-btn" onclick={handleCopyPrompt}>
-                  {copied ? 'コピーしました' : 'プロンプトをコピー'}
+                  {copied ? 'コピーしました' : '指示文をコピー'}
                 </button>
               </div>
               {#if copyError}
@@ -474,7 +474,7 @@
 
             <div class="section-block">
               <label class="field-label" for="ai-paste-input">
-                2. 外部 AI が返した JSON（または返答全文）を貼り付け
+                2. 外部 AI が返した JSON や返答全文を貼り付け
               </label>
               <textarea
                 id="ai-paste-input"
@@ -504,7 +504,7 @@
           {:else}
             <div class="section-block">
               <label class="field-label" for="ai-byok-input">
-                登録・変更したい内容をメモ（写真・レシート画像も添付できます）
+                登録・変更したい内容をメモします。写真やレシート画像も添付できます。
               </label>
               <div class="template-row">
                 <span class="muted small">テンプレートを挿入:</span>
@@ -538,7 +538,7 @@
                   />
                 </label>
                 {#if images.length > 0}
-                  <span class="muted small">{images.length} 枚添付中</span>
+                  <span class="muted small">{images.length}枚添付中</span>
                 {/if}
               </div>
 
@@ -631,7 +631,7 @@
                           {#if op.kind === 'add'}
                             <strong>{op.name}</strong>
                             <span class="op-meta">
-                              場所: {#if op.place === NIL_ID}<span class="warn-inline">未指定（要確認）</span>{:else}{formatPlacePath(doc, op.place)}{/if}
+                              置き場: {#if op.place === NIL_ID}<span class="warn-inline">未指定</span>{:else}{formatPlacePath(doc, op.place)}{/if}
                               {#if op.qty !== undefined && (!op.lots || op.lots.length === 0)}
                                 · 数量 {op.qty}
                               {/if}
@@ -642,13 +642,13 @@
                             {#if op.categoryName || (op.tagNames && op.tagNames.length > 0)}
                               <span class="op-meta">
                                 {#if op.categoryName}
-                                  カテゴリ: {op.categoryName}{#if isNewCategoryName(doc, op.categoryName)}<span class="new-badge">（新規作成）</span>{/if}
+                                  カテゴリ: {op.categoryName}{#if isNewCategoryName(doc, op.categoryName)}<span class="new-badge">新規</span>{/if}
                                 {/if}
                                 {#if op.categoryName && op.tagNames && op.tagNames.length > 0}
                                   ·
                                 {/if}
                                 {#if op.tagNames && op.tagNames.length > 0}
-                                  タグ: {#each op.tagNames as tn, ti}{#if ti > 0}, {/if}{tn}{#if isNewTagName(doc, tn)}<span class="new-badge">（新規作成）</span>{/if}{/each}
+                                  タグ: {#each op.tagNames as tn, ti}{#if ti > 0}, {/if}{tn}{#if isNewTagName(doc, tn)}<span class="new-badge">新規</span>{/if}{/each}
                                 {/if}
                               </span>
                             {/if}
@@ -666,7 +666,7 @@
                             <strong>{op.targetName}</strong>
                             <span class="op-meta">
                               移動先: {op.toPlace === NIL_ID
-                                ? '未指定（要確認）'
+                                ? '未指定'
                                 : formatPlacePath(doc, op.toPlace)}
                             </span>
                           {:else if op.kind === 'delete'}
@@ -674,7 +674,7 @@
                             <span class="op-meta">削除</span>
                             {#if isStorageItem(doc, op.targetItemId)}
                               <div class="op-danger-note">
-                                注意: 収納アイテムです。削除すると中身のモノは「未設定」へ移動し、内部の図面は消えます。
+                                注意: 収納です。削除すると中身のモノは「未設定」へ移り、中のかたちも消えます。
                               </div>
                             {/if}
                           {/if}
@@ -713,7 +713,7 @@
                               />
                             </label>
                             <label class="edit-field">
-                              <span>場所</span>
+                              <span>置き場</span>
                               <select
                                 value={op.place}
                                 onchange={(e) => {
@@ -776,12 +776,12 @@
                                     );
                                   }}
                                 >
-                                  ＋ 期限を設定
+                                  ＋期限を設定
                                 </button>
                               </div>
                             {:else}
                               <div class="edit-lots-block">
-                                <span class="edit-lots-heading">期限ロット（YYYY-MM または YYYY-MM-DD）</span>
+                                <span class="edit-lots-heading">期限ごとの在庫</span>
                                 {#each op.lots as lot, lotIdx}
                                   <div class="edit-lot-row">
                                     <input
@@ -861,14 +861,14 @@
                                       );
                                     }}
                                   >
-                                    ＋ ロットを追加
+                                    ＋期限を追加
                                   </button>
                                 </div>
                               </div>
                             {/if}
                           {:else if op.kind === 'add-lot'}
                             <label class="edit-field">
-                              <span>期限 (YYYY-MM または YYYY-MM-DD)</span>
+                              <span>期限</span>
                               <input
                                 type="text"
                                 value={op.expiresAt}
@@ -906,7 +906,7 @@
                             </label>
                           {:else if op.kind === 'adjust-qty'}
                             <label class="edit-field">
-                              <span>増減数（例: -1, 2）</span>
+                              <span>増減数</span>
                               <input
                                 type="number"
                                 value={op.delta}
@@ -970,7 +970,7 @@
             disabled={selectedOps.length === 0}
             onclick={handleApply}
           >
-            適用（{selectedOps.length}件）
+            適用 {selectedOps.length}件
           </button>
         {/if}
       </div>

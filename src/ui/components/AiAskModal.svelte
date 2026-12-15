@@ -95,10 +95,10 @@
 
       <div class="modal-body">
         {#if !doc}
-          <p class="muted">ドキュメントが開かれていません。</p>
+          <p class="muted">ファイルが開かれていません。</p>
         {:else if !(aiSettings.byokApiKey ?? '').trim() || !(aiSettings.byokModel ?? '').trim()}
           <div class="notice-box">
-            <p>AI に相談するには、設定画面で AI API 直接連携の API キーとモデルを設定してください。</p>
+            <p>AI に相談するには、設定画面で API キーとモデルを設定してください。</p>
             <button type="button" class="secondary-btn" onclick={openSettings}>
               設定を開く
             </button>
@@ -119,7 +119,7 @@
 
           {#if doc.membership.items.length > ASK_MAX_ITEMS}
             <p class="limit-note">
-              登録数 {doc.membership.items.length} 件のうち先頭 {ASK_MAX_ITEMS} 件をもとに回答します。
+              登録数 {doc.membership.items.length}件のうち先頭 {ASK_MAX_ITEMS}件をもとに回答します。
             </p>
           {/if}
 

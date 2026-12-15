@@ -99,7 +99,7 @@ test('SC-02 部屋に棚を置き、棚を収納にして段に分け、段に�
     await input.press('Enter');
     const modal = page.getByRole('dialog', { name: 'モノの追加' });
     await modal.getByRole('button', { name: 'あとで配置する' }).click();
-    await modal.getByRole('button', { name: '作成' }).click();
+    await modal.getByRole('button', { name: '追加' }).click();
     const doc = await currentDoc(page);
     const k = kuukanOwnedBy(doc, shelfId)!;
     expect(findItem(doc, '辞書').place).toBe(areasOf(doc, k.id)[1]!.id);

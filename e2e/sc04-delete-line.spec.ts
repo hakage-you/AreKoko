@@ -26,11 +26,11 @@ test('SC-04 確定したクウカンの仕切りを消して、中身が親へ�
     await page.getByRole('button', { name: '選ぶ', exact: true }).click();
     const part = before.drawing.partitions.find(p => p.area === tanaK)!;
     await clickCanvas(page, [5000, part.at[0]!]);
-    await expect(page.getByRole('button', { name: 'この線を消す' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'この仕切りを削除' })).toBeVisible();
   });
 
   await test.step('SC-04-3 選んだ線を消す → 確認に、段1 の BOX1・段2 の懐中電灯が棚A1 へ移ると出る。文書はまだ変わらない', async () => {
-    await page.getByRole('button', { name: 'この線を消す' }).click();
+    await page.getByRole('button', { name: 'この仕切りを削除' }).click();
     await expect(dialog(page)).toBeVisible();
     const s = await snapshot(page);
     expect(s.dialog?.kind).toBe('confirm');

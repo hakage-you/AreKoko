@@ -484,10 +484,10 @@
       {#if isExpiryManaged}
         <section class="section">
           <div class="section-header">
-            <span class="section-label">期限ごとの在庫（近い順）</span>
+            <span class="section-label">期限ごとの在庫</span>
             {#if !isAddingLot}
               <button type="button" class="small ghost" onclick={openAddLot}>
-                ＋ 追加
+                ＋追加
               </button>
             {/if}
           </div>
@@ -596,7 +596,7 @@
 
           <details class="advanced-details">
             <summary class="advanced-summary">
-              詳細設定：何日前から知らせるか{#if item.warnDays ?? item.stock?.warnDays}（現在 {item.warnDays ?? item.stock?.warnDays} 日前）{/if}
+              通知日数の個別設定{#if item.warnDays ?? item.stock?.warnDays}・現在 {item.warnDays ?? item.stock?.warnDays}日前{/if}
             </summary>
             <div class="inline-setting-row">
               <div class="inline-setting-control">
@@ -684,7 +684,7 @@
               showTagPicker = true;
             }}
           >
-            ＋ タグを追加
+            ＋タグを追加
           </button>
         </div>
         <div class="tags-list">
@@ -775,7 +775,7 @@
                   summaryInput = '';
                 }}
               >
-                ＋ 概要
+                ＋概要
               </button>
             {/if}
             {#if !isConsumable && item.qty === undefined && !isAddingQty}
@@ -787,7 +787,7 @@
                   qtyInput = '';
                 }}
               >
-                ＋ 数量メモ
+                ＋数量メモ
               </button>
             {/if}
           </div>
@@ -805,8 +805,8 @@
               onchange={(e) => toggleExpiryManaged(e.currentTarget.checked)}
             />
             <div>
-              <span class="toggle-title">期限を管理する（複数の期限も登録可）</span>
-              <span class="toggle-desc">賞味期限・使用期限を年月（YYYY-MM）または年月日で記録</span>
+              <span class="toggle-title">期限を管理する</span>
+              <span class="toggle-desc">賞味期限や使用期限を年月・年月日で複数登録できます。</span>
             </div>
           </label>
           <label class="option-toggle">
@@ -817,7 +817,7 @@
             />
             <div>
               <span class="toggle-title">消耗品として個数管理する</span>
-              <span class="toggle-desc">目標在庫数（目安）とクイック増減（− / +）を有効化</span>
+              <span class="toggle-desc">補充の目安とクイック増減を使えるようにします。</span>
             </div>
           </label>
         </div>
@@ -828,7 +828,7 @@
         <section class="section">
           <span class="section-label">ストック設定</span>
           <div class="inline-setting-row">
-            <label class="small" for="item-target-qty">補充の目安（この数未満で「要補充」）</label>
+            <label class="small" for="item-target-qty">補充の目安</label>
             <div class="inline-setting-control">
               <input
                 id="item-target-qty"
@@ -839,7 +839,7 @@
                 onchange={(e) => updateTargetQty(e.currentTarget.value)}
                 class="narrow-input"
               />
-              <span class="small muted">個</span>
+              <span class="small muted">個未満で要補充</span>
             </div>
           </div>
         </section>
@@ -864,7 +864,7 @@
                     app.apply((doc) => removeNotice(doc, 'item', id, index));
                   }}
                 >
-                  消す
+                  削除
                 </button>
               </div>
             {/each}
@@ -885,11 +885,12 @@
             <button
               type="button"
               class="small"
+              data-tutorial="detail-open-storage-btn"
               onclick={() => {
                 app.openView(storageKuukan.id);
               }}
             >
-              中を見る
+              中を開く
             </button>
             <button type="button" class="danger small" onclick={handleRemoveStorage}>
               収納設定を削除する

@@ -14,13 +14,13 @@ export const NOTICE_TEXTS: Partial<Record<RepairCode, string>> = {
   areaKuukanMissing: '読み込み時の修復で、置き場のエリアが属するクウカンが見つからなかったため未設定へ移しました',
   areaParentMissing: '読み込み時の修復で、親のエリアの参照先が見つからなかったため、クウカンの直下へ移しました',
   unsetHasAreas: '読み込み時の修復で、未設定のクウカンはエリアを持てないため、未設定へ移しました',
-  kuukanDrawingInvalid: '読み込み時の修復で、描画に問題があったため、このクウカンの描画を外しました',
-  partitionMismatch: '読み込み時の修復で、仕切りの記録がエリアと合わなかったため、このクウカンの描画を外しました',
-  itemDrawingInvalid: '読み込み時の修復で、描画に問題があったため外しました',
+  kuukanDrawingInvalid: '読み込み時の修復で、配置図に問題があったため、このクウカンのかたちを外しました',
+  partitionMismatch: '読み込み時の修復で、仕切りの記録がエリアと合わなかったため、このクウカンのかたちを外しました',
+  itemDrawingInvalid: '読み込み時の修復で、配置に問題があったため外しました',
 };
 
 export function getMarkerInvalidNoticeText(name: string): string {
-  return `読み込み時の修復で、マーカー「${name}」の描画に問題があったため外しました`;
+  return `読み込み時の修復で、マーカー「${name}」の配置に問題があったため外しました`;
 }
 
 export class NoticeManager {

@@ -24,7 +24,7 @@ test('SC-08 タグを作ってモノに付け、絞り込み、消す', async ({
 
   await test.step('SC-08-2 タグを足すで「電源まわり」と入力 → 候補の最後に作る候補が出る。入力しただけでは作られない', async () => {
     const tagsBefore = (await currentDoc(page)).membership.tags.length;
-    await page.getByRole('button', { name: '＋ タグを追加' }).click();
+    await page.getByRole('button', { name: '＋タグを追加' }).click();
     await picker.getByRole('searchbox', { name: 'タグを検索' }).fill('電源まわり');
     const create = picker.getByText(/新しいタグ.電源まわり.を作る/);
     await expect(create).toBeVisible();

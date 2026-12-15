@@ -161,7 +161,7 @@
     }
 
     app.confirm({
-      title: 'カテゴリの削除',
+      title: 'カテゴリを削除しますか？',
       message,
       details,
       confirmLabel: '削除する',
@@ -438,7 +438,7 @@
                   addingChildParentId = null;
                 }}
               >
-                取消
+                キャンセル
               </button>
             </div>
           {/if}

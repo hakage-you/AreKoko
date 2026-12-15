@@ -284,7 +284,7 @@
           onclick={toggleAllGroups}
           title={isAllCollapsed ? 'すべてのエリアを展開します' : 'すべてのエリアを折りたたみます'}
         >
-          {isAllCollapsed ? 'ぜんぶ展開' : 'ぜんぶ折りたたむ'}
+          {isAllCollapsed ? 'すべて展開' : 'すべて折りたたむ'}
         </button>
       {/if}
     </div>
@@ -325,7 +325,7 @@
               追加
             </button>
             <button type="button" class="small" onclick={handleCancelAdd}>
-              取り消し
+              キャンセル
             </button>
           </div>
         {:else}
@@ -333,6 +333,7 @@
             <button
               type="button"
               class="small add-btn"
+              data-tutorial="view-add-item-btn"
               onclick={() => {
                 isAdding = true;
                 newItemName = '';
@@ -494,7 +495,7 @@
               <button
                 type="button"
                 class="offset-btn"
-                title="描画が置き場の外にあります"
+                title="配置の位置が置き場の外にあります"
                 onclick={(e) => {
                   e.stopPropagation();
                   ui.offsetOpen =
@@ -513,6 +514,7 @@
                 <button
                   type="button"
                   class="small ghost open-storage-btn"
+                  data-tutorial="view-storage-open-{item.id}"
                   onclick={(e) => {
                     e.stopPropagation();
                     app.openView(storageKuukan.id);
@@ -536,7 +538,7 @@
                       ui.attachTarget = null;
                     }}
                   >
-                    {isSelectedDrawing ? '選択中' : '選択'}
+                    {isSelectedDrawing ? '変更中' : '位置を変更'}
                   </button>
                 {:else if isAttaching}
                   <div class="attach-shape-group">
@@ -571,15 +573,16 @@
                         e.stopPropagation();
                         ui.attachTarget = null;
                       }}
-                      title="配置を取り消します"
+                      title="配置をキャンセルします"
                     >
-                      取消
+                      キャンセル
                     </button>
                   </div>
                 {:else}
                   <button
                     type="button"
                     class="small ghost attach-btn"
+                    data-tutorial="view-place-item-btn"
                     onclick={(e) => {
                       e.stopPropagation();
                       ui.attachTarget = item.id;
@@ -639,7 +642,7 @@
               <div class="header-left">
                 <span class="group-arrow" aria-hidden="true">{isCollapsed ? '▸' : '▾'}</span>
                 <span class="group-name">{group.name}</span>
-                <span class="group-count muted small">（{group.items.length}件）</span>
+                <span class="group-count muted small">{group.items.length}件</span>
               </div>
               {#if group.isSelected}
                 <span class="chip accent small group-selected-badge">選択中</span>
@@ -660,7 +663,7 @@
         {/each}
         {#if area !== null && hiddenAreaCount > 0}
           <div class="area-filter-hidden-notice">
-            （エリア絞り込みにより他 {hiddenAreaCount} 件のエリアを非表示中）
+            エリア絞り込みにより他 {hiddenAreaCount}件のエリアを非表示にしています
           </div>
         {/if}
       </div>
@@ -928,11 +931,12 @@
   }
 
   .open-storage-btn,
-  .select-drawing-btn {
+  .select-drawing-btn,
+  .attach-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 24px;
+    min-height: 28px;
     padding: 2px var(--space-2);
     font-size: var(--font-size-small);
     border-radius: var(--radius-small);
@@ -944,14 +948,32 @@
     transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
   }
 
+  .select-drawing-btn {
+    color: var(--text-muted);
+  }
+
+  .attach-btn {
+    background: var(--surface-2);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .attach-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
   .open-storage-btn:hover,
   .select-drawing-btn:hover {
     background: var(--surface-2);
     border-color: var(--border-strong, var(--border));
+    color: var(--text);
   }
 
   .open-storage-btn:active,
-  .select-drawing-btn:active {
+  .select-drawing-btn:active,
+  .attach-btn:active {
     background: var(--surface-3, var(--surface-2));
     transform: translateY(1px);
   }

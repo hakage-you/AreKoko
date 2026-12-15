@@ -23,7 +23,7 @@
         <p class="file-name">
           対象ファイル: <strong>{refusedDialog.fileName}</strong>
         </p>
-        <p class="refused-intro">以下の理由により、ファイルを読み込むことができませんでした：</p>
+        <p class="refused-intro">次の理由でファイルを読み込めませんでした。</p>
         <ul class="reason-list">
           {#each refusedDialog.reasons as reason}
             <li class="reason-item">{reason.message}</li>

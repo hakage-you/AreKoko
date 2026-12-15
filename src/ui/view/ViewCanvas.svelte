@@ -1049,27 +1049,27 @@
 </script>
 
 <div class="view-canvas-container" bind:this={containerEl}>
-  <!-- 道具の列（配置モードの間はいつも出す） -->
-  {#if isPlacing}
+  <!-- 道具の列（配置対象または選択中マークがあるときだけ表示し、未選択時は下の案内帯1段に集約） -->
+  {#if isPlacing && (ui.attachTarget !== null || ui.selectedDrawing !== null)}
     <div class="view-toolbar" role="toolbar" aria-label="配置モードの道具">
       {#if ui.attachTarget !== null}
         <div class="tool-group">
           <div class="group-header">
             <span class="group-title">配置するモノ：{itemNameOf(ui.attachTarget)}</span>
             {#if hint.actionText}
-              <span class="tool-action-hint muted small">（{hint.actionText}）</span>
+              <span class="tool-action-hint muted small">{hint.actionText}</span>
             {/if}
           </div>
           <div class="group-buttons">
-            <button type="button" class="tool-btn" class:active={ui.attachTool === 'point'} aria-pressed={ui.attachTool === 'point'} title="図を押した位置に、点で配置します" onclick={() => { ui.attachTool = 'point'; }}>点で配置</button>
-            <button type="button" class="tool-btn" class:active={ui.attachTool === 'rect'} aria-pressed={ui.attachTool === 'rect'} title="図の上をドラッグして、四角で配置します" onclick={() => { ui.attachTool = 'rect'; }}>四角で配置</button>
-            <button type="button" class="tool-btn" title="配置を取り消します" onclick={() => { ui.attachTarget = null; ui.message = null; }}>取消</button>
+            <button type="button" class="tool-btn" class:active={ui.attachTool === 'point'} aria-pressed={ui.attachTool === 'point'} title="配置図を押した位置に、点で配置します" onclick={() => { ui.attachTool = 'point'; }}>点で配置</button>
+            <button type="button" class="tool-btn" class:active={ui.attachTool === 'rect'} aria-pressed={ui.attachTool === 'rect'} title="配置図の上をドラッグして、四角で配置します" onclick={() => { ui.attachTool = 'rect'; }}>四角で配置</button>
+            <button type="button" class="tool-btn" title="配置をキャンセルします" onclick={() => { ui.attachTarget = null; ui.message = null; }}>キャンセル</button>
           </div>
         </div>
       {:else if ui.selectedDrawing !== null}
         <div class="tool-group">
           <span class="group-title">選択中：{itemNameOf(ui.selectedDrawing)}</span>
-          <span class="selected-drawing-hint muted small">（中央ドラッグで移動、辺ドラッグでサイズ変更）</span>
+          <span class="selected-drawing-hint muted small">中央ドラッグで移動、辺ドラッグでサイズ変更</span>
           {#if selectedShapeIsRectOrPoly}
             <div class="group-buttons">
               <button
@@ -1077,7 +1077,7 @@
                 class="tool-btn"
                 class:active={ui.shapeTool === 'step'}
                 aria-pressed={ui.shapeTool === 'step'}
-                title="描画の辺に段差を付けて、L字などにします。もう一度押すと終わります"
+                title="配置マークの辺に段差を付けて、L字などの形にします。もう一度押すと終わります"
                 onclick={() => { ui.shapeTool = ui.shapeTool === 'step' ? 'move' : 'step'; }}
               >段差を足す</button>
             </div>
@@ -1093,13 +1093,9 @@
         <div class="tool-group">
           <span class="group-title">&nbsp;</span>
           <div class="group-buttons">
-            <button type="button" class="tool-btn danger" onclick={applyRemoveItemDrawing} title="このモノを配置図から削除します（モノと置き場はそのまま残ります）">配置図から削除</button>
+            <button type="button" class="tool-btn danger" onclick={applyRemoveItemDrawing} title="配置図からマークを外します。モノと置き場はそのまま残ります。">配置を外す</button>
             <button type="button" class="tool-btn" onclick={() => { ui.selectedDrawing = null; ui.message = null; }} title="選択を解除します">選択解除</button>
           </div>
-        </div>
-      {:else}
-        <div class="toolbar-placeholder">
-          右のリストで『配置する』を押すか、図の上のモノを押して選びます
         </div>
       {/if}
     </div>
@@ -1143,15 +1139,16 @@
   </div>
 
   <!-- 図の表示領域 -->
-  <div class="svg-wrapper">
+  <div class="svg-wrapper" data-tutorial="view-canvas">
     {#if kuukanDrawing}
       {#if !isPlacing}
         <div class="canvas-top-actions">
           <button
             type="button"
             class="small ghost edit-kuukan-btn"
+            data-tutorial="view-edit-btn"
             onclick={() => kuukanId && app.openKuukanEditor(kuukanId)}
-            title="クウカンのかたちや仕切り、目印を編集します"
+            title="クウカンのかたち・仕切り・マーカーを編集します"
           >
             クウカン編集
           </button>
@@ -1168,12 +1165,12 @@
     {/if}
     {#if !kuukanDrawing}
       <div class="no-drawing-placeholder">
-        <p class="no-drawing-text">このクウカンには描画情報が設定されていません</p>
+        <p class="no-drawing-text">このクウカンにはまだかたちがありません</p>
       </div>
     {:else}
       <svg
         role="application"
-        aria-label="クウカンビューの図"
+        aria-label="クウカンの配置図"
         bind:this={svgEl}
         viewBox="{vb.x} {vb.y} {vb.w} {vb.h}"
         style:--u={1 / ui.view.scale}
@@ -1204,10 +1201,13 @@
                 {@const isAreaHighlighted = Boolean(quickResult && (quickResult.perPlace.get(leafId) ?? 0) > 0)}
                 {@const isSelectedArea = selectedAreaId === leafId}
                 {@const isDimmed = Boolean(selectedAreaId && !isSelectedArea)}
+                {@const leafAreaName = doc?.membership.areas.find((a) => a.id === leafId)?.name ?? ''}
+                {@const isTutorialAreaTarget = leafAreaName === 'デスク周り' || (idx === 0 && !leafNodes.some((id) => doc?.membership.areas.find((a) => a.id === id)?.name === 'デスク周り'))}
                 <polygon
                   points={ptsStr}
                   class="area-polygon"
                   class:highlighted={isAreaHighlighted}
+                  data-tutorial={isTutorialAreaTarget ? 'view-area-any' : undefined}
                   style="fill: {isAreaHighlighted ? 'var(--accent-soft)' : AREA_FILLS[idx % AREA_FILLS.length]};"
                   vector-effect="non-scaling-stroke"
                 />
@@ -1433,6 +1433,7 @@
 
             <g
               class="item-drawing-group"
+              data-tutorial={entry.isStorage ? `view-storage-canvas-${it.id}` : undefined}
               class:selected={isSelected}
               class:focus={isFocus}
               class:highlight={isHighlight}
@@ -1470,7 +1471,7 @@
                   text-anchor="middle"
                   dominant-baseline="central"
                 >
-                  {it.name}
+                  {!isPlacing && entry.isStorage ? `${it.name} ›` : it.name}
                 </text>
                 {#if entry.isStorage && insideCount > 0}
                   <text
@@ -1546,7 +1547,7 @@
                   text-anchor="middle"
                   dominant-baseline="central"
                 >
-                  {it.name}
+                  {!isPlacing && entry.isStorage ? `${it.name} ›` : it.name}
                 </text>
                 {#if entry.isStorage && insideCount > 0}
                   <text
@@ -1611,7 +1612,7 @@
                   text-anchor="middle"
                   dominant-baseline="central"
                 >
-                  {it.name}
+                  {!isPlacing && entry.isStorage ? `${it.name} ›` : it.name}
                 </text>
                 {#if entry.isStorage && insideCount > 0}
                   <text
@@ -1881,7 +1882,7 @@
                   text-anchor="middle"
                   dominant-baseline="central"
                 >
-                  {it.name}
+                  {!isPlacing && entry.isStorage ? `${it.name} ›` : it.name}
                 </text>
                 {#if entry.isStorage && insideCount > 0}
                   <text
@@ -1950,7 +1951,7 @@
                   text-anchor="middle"
                   dominant-baseline="central"
                 >
-                  {it.name}
+                  {!isPlacing && entry.isStorage ? `${it.name} ›` : it.name}
                 </text>
                 {#if entry.isStorage && insideCount > 0}
                   <text
@@ -2006,7 +2007,7 @@
                   text-anchor="middle"
                   dominant-baseline="central"
                 >
-                  {it.name}
+                  {!isPlacing && entry.isStorage ? `${it.name} ›` : it.name}
                 </text>
                 {#if entry.isStorage && insideCount > 0}
                   <text
@@ -2115,13 +2116,6 @@
     color: var(--accent);
     border-color: var(--accent);
     font-weight: 600;
-  }
-
-  .toolbar-placeholder {
-    font-size: var(--font-size-small);
-    color: var(--text-muted);
-    white-space: nowrap;
-    line-height: 52px;
   }
 
   .canvas-top-actions {

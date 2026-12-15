@@ -23,7 +23,7 @@
         <p class="file-name">
           対象ファイル: <strong>{repairDialog.fileName}</strong>
         </p>
-        <p class="repair-intro">以下の問題を自動で修復できます：</p>
+        <p class="repair-intro">次の問題を自動で修復できます。</p>
         <ul class="repair-list">
           {#each repairDialog.repairs as repair}
             <li class="repair-item">{repair.message}</li>

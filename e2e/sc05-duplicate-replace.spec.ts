@@ -30,7 +30,7 @@ test('SC-05 複製した下書きで作り直し、元と置き換える', async
     const part = before.drawing.partitions.find(p => p.area === tanaK)!;
     await page.getByRole('button', { name: '選ぶ', exact: true }).click();
     await clickCanvas(page, [5000, part.at[1]!]);
-    await page.getByRole('button', { name: 'この線を消す' }).click();
+    await page.getByRole('button', { name: 'この仕切りを削除' }).click();
     const s = await snapshot(page);
     expect(s.dialog).toBeNull();
     const draft = await draftDoc(page);
@@ -40,12 +40,12 @@ test('SC-05 複製した下書きで作り直し、元と置き換える', async
 
   await test.step('SC-05-3 「確定する」 → 「元を残す（複製）」と「元と置き換える（作り直し）」を選ぶ', async () => {
     await page.getByRole('button', { name: '確定する' }).click();
-    await expect(page.getByRole('button', { name: '元を残す（複製）' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '元と置き換える（作り直し）' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'コピーとして作成' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '元のクウカンを置き換える' })).toBeVisible();
   });
 
   await test.step('SC-05-4 「元と置き換える」 → 確認に消えるエリア（段2・段3）と、段2 の懐中電灯が棚A1 へ。置き換えた後は元に戻せないと出る。文書はまだ変わらない', async () => {
-    await page.getByRole('button', { name: '元と置き換える（作り直し）' }).click();
+    await page.getByRole('button', { name: '元のクウカンを置き換える' }).click();
     await expect(dialog(page)).toBeVisible();
     const s = await snapshot(page);
     const details = s.dialog!.details!;

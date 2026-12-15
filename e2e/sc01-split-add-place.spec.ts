@@ -80,7 +80,7 @@ test('SC-01 部屋をエリアに分け、片方にモノを追加して図に�
     await expect(modal).toBeVisible();
     expect((await snapshot(page)).doc!.membership.items.some(i => i.name === 'ノートPC')).toBe(false);
     await modal.getByRole('button', { name: 'あとで配置する' }).click();
-    await modal.getByRole('button', { name: '作成' }).click();
+    await modal.getByRole('button', { name: '追加' }).click();
     const s = await snapshot(page);
     const pc = findItem(s.doc!, 'ノートPC');
     const k = findKuukan(s.doc!, '書斎');

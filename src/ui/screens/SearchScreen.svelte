@@ -300,7 +300,7 @@
                 {#if activeSavedPreset}
                   保存した条件: {activeSavedPreset.name}
                 {:else}
-                  保存した条件（{savedSearches.length}）
+                  保存した条件 {savedSearches.length}
                 {/if}
               </span>
               <span class="saved-caret" aria-hidden="true">▾</span>
@@ -316,7 +316,7 @@
                 savingPreset = true;
               }}
             >
-              ＋ 今の条件を保存
+              ＋今の条件を保存
             </button>
           {:else}
             <form class="save-preset-form" onsubmit={submitSavePreset}>
@@ -336,7 +336,7 @@
                   newPresetName = '';
                 }}
               >
-                取消
+                キャンセル
               </button>
             </form>
           {/if}

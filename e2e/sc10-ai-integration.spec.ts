@@ -65,7 +65,7 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
 
     // コピペ連携タブへ切替
     await dialog.getByRole('tab', { name: /コピペ連携/ }).click();
-    await dialog.getByRole('button', { name: 'プロンプトをコピー' }).click();
+    await dialog.getByRole('button', { name: '指示文をコピー' }).click();
     await expect(dialog.getByRole('button', { name: 'コピーしました' })).toBeVisible();
 
     const copied = await page.evaluate(
@@ -90,7 +90,7 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
     await dialog.locator('.op-edit-form input[type="text"]').fill('テスト飲料水（編集済）');
     await dialog.getByRole('button', { name: '完了', exact: true }).click();
 
-    await dialog.getByRole('button', { name: /適用（1件）/ }).click();
+    await dialog.getByRole('button', { name: /適用 1件/ }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByText(/AIの差分を 1 件適用しました/)).toBeVisible();
 
@@ -245,14 +245,14 @@ test('SC-10 AI インテグレーション: オプトイン OFF/ON、外部 AI �
     await regDialog.getByRole('button', { name: 'AI で差分を作成' }).click();
     await expect(regDialog.getByText('モック栄養ゼリー')).toBeVisible();
     await expect(regDialog.locator('.op-summary')).toContainText('期限: 2026-12-12 (3個)');
-    await expect(regDialog.locator('.op-summary')).toContainText('非常食テストカテゴリ（新規作成）');
+    await expect(regDialog.locator('.op-summary')).toContainText('非常食テストカテゴリ新規');
 
     // インライン編集で期限を変更して適用できること
     await regDialog.getByRole('button', { name: '編集' }).click();
     await regDialog.getByLabel('ロット 1 の期限').fill('2026-12-24');
     await expect(regDialog.locator('.op-summary')).toContainText('期限: 2026-12-24 (3個)');
 
-    await regDialog.getByRole('button', { name: /適用（1件）/ }).click();
+    await regDialog.getByRole('button', { name: /適用 1件/ }).click();
     await expect(regDialog).toBeHidden();
 
     const s = await snapshot(page);

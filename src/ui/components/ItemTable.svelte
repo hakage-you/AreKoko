@@ -129,13 +129,13 @@
 <div class="table-container">
   {#if $app.doc && $app.doc.membership.items.length === 0}
     <div class="empty-state">
-      <p>まだモノがありません。モノはクウカンの画面から追加します</p>
+      <p>まだモノがありません。モノはクウカン閲覧画面から追加できます。</p>
       <button
         type="button"
         class="small primary"
         onclick={() => app.setScreen('kuukans')}
       >
-        クウカンの一覧へ
+        クウカン一覧へ
       </button>
     </div>
   {:else if items.length === 0}
@@ -159,6 +159,7 @@
           checked={allVisibleSelected}
           onchange={handleSelectAllToggle}
           aria-label="すべて選択"
+          title="チェックすると下のバーでまとめて変更・削除できます"
         />
       </div>
       <div class="col-name header-cell">名前</div>
@@ -171,9 +172,9 @@
             type="button"
             class="group-toggle-all-btn ghost small"
             onclick={toggleAllGroups}
-            title={allGroupsCollapsed ? 'ぜんぶ展開します' : 'ぜんぶ折りたたみます'}
+            title={allGroupsCollapsed ? 'すべて展開します' : 'すべて折りたたみます'}
           >
-            {allGroupsCollapsed ? 'ぜんぶ展開' : 'ぜんぶ折りたたむ'}
+            {allGroupsCollapsed ? 'すべて展開' : 'すべて折りたたむ'}
           </button>
         {/if}
       </div>
@@ -243,6 +244,7 @@
                   app.toggleSelection(row.item.id);
                 }}
                 aria-label="{row.item.name} を選択"
+                title="まとめて変更・削除するために選択"
               />
             </label>
 
@@ -346,6 +348,7 @@
               <button
                 type="button"
                 class="view-btn small"
+                data-tutorial="search-show-in-view"
                 title="クウカンで見る"
                 aria-label="{row.item.name} をクウカンで見る"
                 onclick={(e) => {

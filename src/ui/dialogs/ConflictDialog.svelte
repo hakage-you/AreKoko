@@ -16,7 +16,7 @@
     </div>
     <div class="dialog-body">
       <p class="conflict-description">
-        このファイルは、開いた後に別の場所（別のタブやアプリ）で変更されました。自動保存を止めています。
+        このファイルは、開いた後に別のタブやアプリで変更されました。自動保存を止めています。
       </p>
     </div>
     <div class="dialog-footer conflict-actions">
@@ -24,7 +24,7 @@
         type="button"
         onclick={() => void app.resolveConflict('reload')}
       >
-        読み込み直す（こちらの変更は捨てる）
+        変更を破棄して読み込み直す
       </button>
       <button
         type="button"

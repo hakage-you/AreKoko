@@ -1115,7 +1115,7 @@
       {#if $app.editor?.kind === 'kuukan' && $app.editor.kuukan !== NIL_ID}
         {@const source = $app.editor.kuukan}
         <button type="button" class="primary" onclick={() => app.openDraft({ kind: 'redraw', source })}>かたちを作る</button>
-        <p class="no-drawing-note">下書きが開きます。確定すると、このクウカンにかたちが付きます（中のモノはそのまま）。</p>
+        <p class="no-drawing-note">下書きが開きます。確定すると、このクウカンにかたちが付きます。中のモノはそのまま残ります。</p>
       {/if}
     </div>
   {:else}
@@ -1247,28 +1247,19 @@
         {/if}
       </g>
 
-      <!-- 3.5. モノのゴースト描画（配置済みモノの参考表示） -->
+      <!-- 3.5. モノのゴースト描画（配置済みモノの参考シルエット。ラベルは非表示にして部屋編集のノイズを抑える） -->
       {#if ghostItems.length > 0}
         <g class="ghost-items-layer" aria-hidden="true">
-          {#each ghostItems as { item, drawing }}
+          {#each ghostItems as { drawing }}
             {#if drawing.shape.type === 'point'}
               {@const [gx, gy] = drawing.shape.at}
               <circle
                 cx={gx * aspect}
                 cy={gy}
-                r={6 / ui.view.scale}
+                r={5 / ui.view.scale}
                 class="ghost-item-point"
                 vector-effect="non-scaling-stroke"
               />
-              <text
-                x={gx * aspect}
-                y={gy + 13 / ui.view.scale}
-                class="ghost-item-label"
-                text-anchor="middle"
-                dominant-baseline="central"
-              >
-                {item.name}
-              </text>
             {:else if drawing.shape.type === 'rect'}
               {@const { x, y, w, h } = drawing.shape}
               {@const cx = (x + w / 2) * aspect}
@@ -1283,15 +1274,6 @@
                   class="ghost-item-rect"
                   vector-effect="non-scaling-stroke"
                 />
-                <text
-                  x={cx}
-                  y={cy}
-                  class="ghost-item-label"
-                  text-anchor="middle"
-                  dominant-baseline="central"
-                >
-                  {item.name}
-                </text>
               </g>
             {:else if drawing.shape.type === 'poly'}
               {@const center = shapeCenter(drawing.shape)}
@@ -1304,15 +1286,6 @@
                   class="ghost-item-poly"
                   vector-effect="non-scaling-stroke"
                 />
-                <text
-                  x={cx}
-                  y={cy}
-                  class="ghost-item-label"
-                  text-anchor="middle"
-                  dominant-baseline="central"
-                >
-                  {item.name}
-                </text>
               </g>
             {/if}
           {/each}
@@ -1827,33 +1800,24 @@
   }
   .ghost-item-rect {
     fill: var(--surface);
-    fill-opacity: 0.45;
+    fill-opacity: 0.3;
     stroke: var(--text-muted);
-    stroke-width: 1.5px;
+    stroke-width: 1px;
     stroke-dasharray: 4 3;
-    opacity: 0.7;
+    opacity: 0.42;
   }
   .ghost-item-poly {
     fill: var(--surface);
-    fill-opacity: 0.45;
+    fill-opacity: 0.3;
     stroke: var(--text-muted);
-    stroke-width: 1.5px;
+    stroke-width: 1px;
     stroke-dasharray: 4 3;
-    opacity: 0.7;
+    opacity: 0.42;
   }
   .ghost-item-point {
     fill: var(--text-muted);
     stroke: var(--surface);
-    stroke-width: 1.5px;
-    opacity: 0.7;
-  }
-  .ghost-item-label {
-    font-family: var(--font);
-    font-size: calc(11px * var(--u, 1));
-    fill: var(--text-muted);
-    font-weight: 500;
-    pointer-events: none;
-    user-select: none;
-    opacity: 0.85;
+    stroke-width: 1px;
+    opacity: 0.35;
   }
 </style>

@@ -34,7 +34,7 @@ async function reachConflict(page: Page): Promise<void> {
     await addToUnset(page, 'メモ2');
     await expect.poll(async () => (await snapshot(page)).dialog?.kind, { timeout: 5000 }).toBe('conflict');
     expect(names((await readFile(page)).text)).not.toContain('メモ2');
-    await expect(dialog(page).getByRole('button', { name: '読み込み直す（こちらの変更は捨てる）' })).toBeVisible();
+    await expect(dialog(page).getByRole('button', { name: '変更を破棄して読み込み直す' })).toBeVisible();
     await expect(dialog(page).getByRole('button', { name: '別の名前で保存する' })).toBeVisible();
     await expect(dialog(page).getByRole('button', { name: 'それでも上書きする' })).toBeVisible();
   });
@@ -58,7 +58,7 @@ test('SC-07b 外で変更されたファイルに対処する（読み込み直�
   await reachConflict(page);
 
   await test.step('SC-07b-3 「読み込み直す」 → ファイルの内容で開き直し、こちらの変更（メモ2）は捨てられる', async () => {
-    await dialog(page).getByRole('button', { name: '読み込み直す（こちらの変更は捨てる）' }).click();
+    await dialog(page).getByRole('button', { name: '変更を破棄して読み込み直す' }).click();
     await expect.poll(async () => (await snapshot(page)).dialog).toBeNull();
     const doc = await currentDoc(page);
     const itemNames = doc.membership.items.map(i => i.name);

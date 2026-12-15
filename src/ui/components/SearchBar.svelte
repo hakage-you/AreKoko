@@ -175,6 +175,7 @@
     </svg>
     <input
       type="search"
+      data-tutorial="search-input"
       placeholder="名前・概要で探す…"
       value={$app.query.text ?? ''}
       oninput={handleTextInput}
@@ -220,7 +221,7 @@
         }}
         aria-expanded={isFilterOpen}
       >
-        絞り込み{filterCount > 0 ? `（${filterCount}）` : ''}
+        絞り込み{filterCount > 0 ? ` ${filterCount}` : ''}
       </button>
 
       <div class="chips-area">
@@ -291,12 +292,12 @@
 
         {#if $app.query.unsetOnly}
           <span class="chip accent filter-chip">
-            <span>未設定だけ</span>
+            <span>置き場未設定</span>
             <button
               type="button"
               class="chip-remove"
               onclick={removeUnsetOnly}
-              aria-label="未設定だけ条件を解除"
+              aria-label="置き場未設定条件を解除"
             >
               ×
             </button>
@@ -305,12 +306,12 @@
 
         {#if $app.query.storageOnly}
           <span class="chip accent filter-chip">
-            <span>収納だけ</span>
+            <span>収納のみ</span>
             <button
               type="button"
               class="chip-remove"
               onclick={removeStorageOnly}
-              aria-label="収納だけ条件を解除"
+              aria-label="収納のみ条件を解除"
             >
               ×
             </button>
@@ -385,7 +386,7 @@
           class="filter-add-btn"
           onclick={toggleUnsetOnly}
         >
-          未設定だけ
+          置き場未設定
         </button>
       {/if}
 
@@ -395,7 +396,7 @@
           class="filter-add-btn"
           onclick={toggleStorageOnly}
         >
-          収納だけ
+          収納のみ
         </button>
       {/if}
 
