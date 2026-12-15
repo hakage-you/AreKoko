@@ -30,7 +30,16 @@
   <aside class="help-panel" aria-label="ヘルプ">
     <div class="help-head">
       <strong>ヘルプ</strong>
-      <button type="button" class="ghost small" onclick={() => app.closeHelp()} aria-label="ヘルプを閉じる">閉じる</button>
+      <div class="help-head-actions">
+        <button
+          type="button"
+          class="small tutorial-launch-btn"
+          onclick={() => app.openTutorialModal()}
+        >
+          チュートリアルを始める
+        </button>
+        <button type="button" class="ghost small" onclick={() => app.closeHelp()} aria-label="ヘルプを閉じる">閉じる</button>
+      </div>
     </div>
 
     <nav class="help-topics" aria-label="ヘルプの項目">
@@ -104,8 +113,29 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: var(--space-2);
     padding: var(--space-2) var(--space-4);
     border-bottom: 1px solid var(--border);
+  }
+
+  .help-head-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .tutorial-launch-btn {
+    min-height: var(--touch, 40px);
+    padding: 0 var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .tutorial-launch-btn:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
   }
 
   .help-topics {

@@ -81,7 +81,7 @@
       <h1 class="app-title">アレココ</h1>
       <p class="app-tagline">
         物の置き場所を、自分で描いた配置図とリストで管理します。<br />
-        データはあなたの端末にのみ保存され、外部送信もされません。
+        データは端末内にのみ保存され、外部に送信されません。
       </p>
     </header>
 
@@ -119,7 +119,7 @@
 
     {#if !$app.supportsOverwrite}
       <p class="overwrite-warning">
-        このブラウザでは開いたファイルへの直接上書きができません。保存のたびにファイルがダウンロードされます（Chrome・Edge なら上書き保存と自動保存が使えます）
+        このブラウザでは開いたファイルへの直接上書きができません。保存のたびにファイルがダウンロードされます。Chrome や Edge では上書き保存と自動保存が使えます。
       </p>
     {/if}
 
@@ -270,6 +270,7 @@
 
   .sample-btn {
     width: 100%;
+    min-height: var(--touch, 40px);
     display: flex;
     align-items: center;
     justify-content: space-between;

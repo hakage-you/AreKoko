@@ -28,6 +28,7 @@
     class="nav-item main"
     class:active={$app.screen === 'search'}
     aria-current={$app.screen === 'search' ? 'page' : undefined}
+    data-tutorial="nav-search-mobile"
     onclick={() => app.setScreen('search')}
   >
     <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

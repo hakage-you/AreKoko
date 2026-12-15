@@ -32,7 +32,8 @@
   });
 
   const showSaveButton = $derived(
-    $app.dirty &&
+    !$app.tutorial &&
+      $app.dirty &&
       (!$app.autosave || !$app.canOverwrite || !$app.hasBackend || $app.saveStatus === 'error')
   );
 
@@ -75,8 +76,8 @@
     app.setAutosave(next);
     fileMenuOpen = false;
     const msg = next
-      ? '自動保存をオンにしました（変更後約1秒で自動的に保存されます）'
-      : '自動保存をオフにしました（「保存」ボタンで保存してください）';
+      ? '自動保存をオンにしました。変更から約1秒で自動保存されます'
+      : '自動保存をオフにしました。「保存」ボタンから保存できます';
     app.showToast('info', msg);
   }
 
@@ -84,19 +85,20 @@
     const next = !$app.autosave;
     app.setAutosave(next);
     const msg = next
-      ? '自動保存をオンにしました（変更後約1秒で自動的に保存されます）'
-      : '自動保存をオフにしました（「保存」ボタンで保存してください）';
+      ? '自動保存をオンにしました。変更から約1秒で自動保存されます'
+      : '自動保存をオフにしました。「保存」ボタンから保存できます';
     app.showToast('info', msg);
   }
 </script>
 
-{#snippet tab(label: string, active: boolean, onclick: () => void, sub = false)}
+{#snippet tab(label: string, active: boolean, onclick: () => void, sub = false, tutorialAttr?: string)}
   <button
     type="button"
     class="nav-tab ghost"
     class:sub
     class:active
     aria-current={active ? 'page' : undefined}
+    data-tutorial={tutorialAttr}
     {onclick}
   >
     {label}
@@ -118,29 +120,40 @@
           {$app.fileName ?? '名称未設定'}
         </button>
 
-        <button
-          type="button"
-          class="autosave-badge"
-          class:on={$app.autosave}
-          class:off={!$app.autosave}
-          title={$app.autosave ? '自動保存: オン（変更は約1秒後に自動保存されます）' : '自動保存: オフ（手動で保存ボタンを押してください）'}
-          aria-label={$app.autosave ? '自動保存はオンです' : '自動保存はオフです'}
-          onclick={onAutosaveClick}
-        >
-          {#if $app.autosave}
-            <svg class="autosave-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="2.5 8.5 6 12 13.5 4" />
-            </svg>
-            <span class="autosave-text">自動保存</span>
-          {:else}
-            <span class="autosave-text off">手動保存</span>
-          {/if}
-        </button>
+        {#if $app.tutorial}
+          <span
+            class="tutorial-mode-badge"
+            title="チュートリアル中の変更はファイルに保存されません"
+            data-tutorial-badge="true"
+          >
+            <span class="tutorial-badge-full">チュートリアル中・保存されません</span>
+            <span class="tutorial-badge-short">チュートリアル中</span>
+          </span>
+        {:else}
+          <button
+            type="button"
+            class="autosave-badge"
+            class:on={$app.autosave}
+            class:off={!$app.autosave}
+            title={$app.autosave ? '自動保存: オン（変更は約1秒後に自動保存されます）' : '自動保存: オフ（手動で保存ボタンを押してください）'}
+            aria-label={$app.autosave ? '自動保存はオンです' : '自動保存はオフです'}
+            onclick={onAutosaveClick}
+          >
+            {#if $app.autosave}
+              <svg class="autosave-icon" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="2.5 8.5 6 12 13.5 4" />
+              </svg>
+              <span class="autosave-text">自動保存</span>
+            {:else}
+              <span class="autosave-text off">手動保存</span>
+            {/if}
+          </button>
+        {/if}
 
         {#if fileMenuOpen}
           <div class="file-menu" role="menu">
             <button type="button" role="menuitem" onclick={menuSaveAs}>別の名前で保存</button>
-            <button type="button" role="menuitem" onclick={menuClose}>閉じる（最初の画面へ）</button>
+            <button type="button" role="menuitem" onclick={menuClose}>ファイルを閉じる</button>
             <div class="file-menu-divider" role="separator"></div>
             <button type="button" role="menuitem" class="file-menu-autosave" onclick={menuToggleAutosave}>
               <span>自動保存: {$app.autosave ? 'オン' : 'オフ'}</span>
@@ -152,7 +165,7 @@
         {#if statusInfo.kind === 'conflict'}
           <!-- ダイアログを閉じた後でも、ここから選び直せる -->
           <button type="button" class="save-status conflict small" onclick={() => app.openConflictDialog()}>
-            {statusInfo.text}（選ぶ）
+            {statusInfo.text}・対応を選ぶ
           </button>
         {:else if statusInfo.text}
           <span class="save-status {statusInfo.kind}">
@@ -177,7 +190,7 @@
 
     <nav class="nav nav-main nav-pc" aria-label="画面の切り替え">
       {@render tab('クウカン', onKuukan, () => app.setScreen('kuukans'))}
-      {@render tab('サガシモノ', $app.screen === 'search', () => app.setScreen('search'))}
+      {@render tab('サガシモノ', $app.screen === 'search', () => app.setScreen('search'), false, 'nav-search-desktop')}
     </nav>
 
     <div class="header-right">
@@ -197,6 +210,36 @@
     background: var(--surface);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+  }
+
+  .tutorial-mode-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .tutorial-badge-short {
+    display: none;
+  }
+
+  @media (max-width: 767px) {
+    .tutorial-mode-badge {
+      padding: 2px 7px;
+      font-size: 11px;
+    }
+    .tutorial-badge-full {
+      display: none;
+    }
+    .tutorial-badge-short {
+      display: inline;
+    }
   }
 
   .header-bar {

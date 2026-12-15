@@ -12,6 +12,8 @@
   import KuukanScreen from './screens/KuukanScreen.svelte';
   import ViewScreen from './screens/ViewScreen.svelte';
   import HelpPanel from './components/HelpPanel.svelte';
+  import TutorialModal from './components/TutorialModal.svelte';
+  import TutorialOverlay from './components/TutorialOverlay.svelte';
   import EditorScreen from './screens/EditorScreen.svelte';
   import ManageScreen from './screens/ManageScreen.svelte';
   import SettingsScreen from './screens/SettingsScreen.svelte';
@@ -34,6 +36,7 @@
 
   $effect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if ($app.tutorial) return;
       const isUnsaved =
         $app.dirty ||
         $app.saveStatus === 'pending' ||
@@ -160,6 +163,8 @@
   {/if}
 
   <HelpPanel />
+  <TutorialModal />
+  <TutorialOverlay />
 
   {#if $app.dialog}
     {#if $app.dialog.kind === 'repair'}

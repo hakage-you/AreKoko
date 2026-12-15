@@ -32,6 +32,15 @@ import {
 import { addSavedSearch, deleteSavedSearch, pruneQueryForDoc } from '../core/ops/savedSearches';
 import { DEFAULT_WARN_DAYS } from '../core/stock';
 import { sampleDocument } from '../core/sample';
+import {
+  buildTutorialBaseline,
+  computeSearchResultCount,
+  getCurrentTutorialStep,
+  getTutorialCourse,
+  type TutorialCourseId,
+  type TutorialState,
+  type TutorialUiHint,
+} from './tutorial';
 import type { SearchQuery } from '../search/search';
 import type { Point } from '../core/types';
 import type { Relocation } from '../core/ops/common';
@@ -121,6 +130,36 @@ export interface AppState {
   editor: EditorTarget | null;     // screen が 'editor' のときだけ
   view: ViewTarget | null;         // screen が 'view' のとき（と、そこから開いたクウカン編集の間）だけ
   help: HelpTopic | null;          // 開いているヘルプ
+  tutorialModalOpen: boolean;      // チュートリアルコース選択モーダル
+  tutorial: TutorialState | null;  // 実行中のチュートリアル
+  isSample: boolean;               // 見本データでお試し中か
+  sampleBannerDismissed: boolean;  // 見本ガイドバナーを閉じたか
+}
+
+interface SavedTutorialSession {
+  session: DocumentSession | null;
+  backend: FileBackend | null;
+  history: History;
+  draftHistory: History;
+  editorReturnScreen: Exclude<Screen, 'start' | 'editor'>;
+  doc: ArekokoDocument | null;
+  fileName: string | null;
+  saveStatus: SaveStatus | null;
+  dirty: boolean;
+  hasBackend: boolean;
+  canOverwrite: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  screen: Screen;
+  view: ViewTarget | null;
+  editor: EditorTarget | null;
+  detail: Id | null;
+  query: SearchQuery;
+  grouping: Grouping;
+  selection: ReadonlySet<Id>;
+  highlights: ReadonlySet<Id>;
+  isSample: boolean;
+  sampleBannerDismissed: boolean;
 }
 
 export interface AppDeps {
@@ -152,6 +191,8 @@ export class AppStore {
   private draftHistory: History = new History();
   // 下書きを取り消したときに戻る画面
   private editorReturnScreen: Exclude<Screen, 'start' | 'editor'> = 'kuukans';
+  // チュートリアル中に一時退避している利用者の文書セッション
+  private savedTutorialSession: SavedTutorialSession | null = null;
 
   constructor(deps: AppDeps) {
     this.deps = deps;
@@ -181,6 +222,10 @@ export class AppStore {
       editor: null,
       view: null,
       help: null,
+      tutorialModalOpen: false,
+      tutorial: null,
+      isSample: false,
+      sampleBannerDismissed: false,
     };
   }
 
@@ -201,8 +246,59 @@ export class AppStore {
       ...this._state,
       ...patch,
     };
+    this.evaluateTutorialProgress();
     for (const listener of this.listeners) {
       listener(this._state);
+    }
+  }
+
+  private evaluateTutorialProgress(): void {
+    const tut = this._state.tutorial;
+    if (!tut || tut.completed) return;
+    const step = getCurrentTutorialStep(tut);
+    if (!step) return;
+    const searchResultCount = computeSearchResultCount(this._state);
+    const done = step.isCompleted({
+      state: this._state,
+      tutorial: tut,
+      isMobile: false,
+      searchResultCount,
+    });
+    if (tut.manualHold) {
+      if (!done) {
+        this._state = {
+          ...this._state,
+          tutorial: { ...tut, manualHold: false },
+        };
+      }
+      return;
+    }
+    if (!done) return;
+    const course = getTutorialCourse(tut.course);
+    const nextIndex = tut.stepIndex + 1;
+    if (nextIndex >= course.steps.length) {
+      this._state = {
+        ...this._state,
+        tutorial: {
+          ...tut,
+          completed: true,
+          collapsed: false,
+          manualHold: false,
+        },
+      };
+    } else {
+      this._state = {
+        ...this._state,
+        tutorial: {
+          ...tut,
+          stepIndex: nextIndex,
+          manualHold: false,
+          uiHint: {
+            placingTarget: false,
+            editorTool: this._state.screen === 'editor' ? tut.uiHint.editorTool : 'select',
+          },
+        },
+      };
     }
   }
 
@@ -293,6 +389,8 @@ export class AppStore {
       dialog: null,
       detail: null,
       selection: new Set(),
+      isSample: false,
+      sampleBannerDismissed: false,
     });
 
     await this.deps.addRecent(backend);
@@ -303,7 +401,7 @@ export class AppStore {
     const text = serializeDocument(doc);
     const backend = new MemoryBackend('見本.json', text, false);
     const stat: FileStat = { lastModified: Date.now() };
-    await this.processOpenedContent(backend, text, stat);
+    await this.processOpenedContent(backend, text, stat, { isSample: true });
   }
 
   async openFile(): Promise<void> {
@@ -347,6 +445,7 @@ export class AppStore {
     backend: FileBackend,
     text: string,
     stat: FileStat,
+    opts?: { isSample?: boolean },
   ): Promise<void> {
     const ctx: LoadContext = {
       newId: () => this.deps.newId(),
@@ -355,6 +454,7 @@ export class AppStore {
     const loadResult = analyzeDocument(text, ctx);
 
     if (loadResult.kind === 'ok') {
+      this.discardSavedTutorialSession();
       this.unsubscribeSession?.();
       this.session?.dispose();
       this.currentBackend = backend;
@@ -384,9 +484,15 @@ export class AppStore {
         dialog: null,
         detail: null,
         selection: new Set(),
+        tutorial: null,
+        tutorialModalOpen: Boolean(opts?.isSample),
+        isSample: Boolean(opts?.isSample),
+        sampleBannerDismissed: false,
       });
 
-      await this.deps.addRecent(backend);
+      if (!opts?.isSample) {
+        await this.deps.addRecent(backend);
+      }
     } else if (loadResult.kind === 'repair') {
       this.pendingRepair = { backend, stat, doc: loadResult.doc };
       this.updateState({
@@ -473,7 +579,7 @@ export class AppStore {
    */
   tryApply(op: (doc: ArekokoDocument, ctx: OpContext) => OpResult):
     { ok: true; result: OpResult } | { ok: false; message: string } {
-    if (!this._state.doc || !this.session) return { ok: false, message: '文書が開かれていません' };
+    if (!this._state.doc || !this.session) return { ok: false, message: 'ファイルが開かれていません' };
     try {
       return { ok: true, result: this.runOp(op) };
     } catch (err: unknown) {
@@ -603,6 +709,7 @@ export class AppStore {
   }
 
   async save(): Promise<void> {
+    if (this._state.tutorial) return;
     if (!this.session) return;
     if (!this.currentBackend) {
       const backend = await this.deps.pickFileToSave(this._state.fileName ?? 'arekoko.json');
@@ -782,6 +889,10 @@ export class AppStore {
 
   /** 最初の画面へ。自動保存の待ちの途中なら、捨てずに書いてから閉じる。 */
   async closeDocument(): Promise<void> {
+    if (this._state.tutorial) {
+      this.exitTutorial('restore');
+      return;
+    }
     if (this._state.editor?.kind === 'draft') {
       this.confirmDiscardDraft(() => {
         this.updateState({ editor: null });
@@ -792,8 +903,8 @@ export class AppStore {
     await this.flush();
     if (this._state.dirty) {
       this.confirm({
-        title: '確認',
-        message: '保存していない変更があります。閉じますか？',
+        title: '変更を保存せずに閉じますか？',
+        message: '保存していない変更があります。このまま閉じると変更は失われます。',
         details: [],
         confirmLabel: '閉じる',
         danger: true,
@@ -834,6 +945,8 @@ export class AppStore {
       selection: new Set(),
       editor: null,
       view: null,
+      isSample: false,
+      sampleBannerDismissed: false,
     });
     this.draftHistory.clear();
 
@@ -1079,8 +1192,8 @@ export class AppStore {
     if (res.relocations.length === 0) return false;
     const total = res.relocations.reduce((sum, r) => sum + r.items.length, 0);
     this.confirm({
-      title: '描画に合わせて置き場を変えますか？',
-      message: `描画の位置と置き場がずれているモノが ${total}件あります。描画に合わせて置き場を変えると、次のように移ります。編集を出た後は「元に戻す」で戻せません。`,
+      title: '配置に合わせて置き場を変えますか？',
+      message: `配置の位置と置き場がずれているモノが ${total}件あります。配置に合わせて置き場を変えると、次のように移ります。編集を出た後は「元に戻す」で戻せません。`,
       details: describeRelocations(doc, res.relocations),
       confirmLabel: '置き場を変えて出る',
       danger: false,
@@ -1211,7 +1324,7 @@ export class AppStore {
     if (!relocations) return;
     const total = relocations.reduce((sum, r) => sum + r.items.length, 0);
     this.confirm({
-      title: 'モノの削除',
+      title: 'モノを削除しますか？',
       message: total > 0
         ? `「${it.name}」は収納です。削除すると中のクウカンがなくなり、中のモノ ${total}件は「${formatPlacePath(doc, it.place)}」へ移ります。`
         : `「${it.name}」は収納です。削除すると中のクウカンがなくなります。`,
@@ -1230,10 +1343,10 @@ export class AppStore {
     const relocations = this.tryPlan(() => planDeleteItems(doc, ids));
     if (!relocations) return;
     this.confirm({
-      title: 'モノの削除',
+      title: 'モノを削除しますか？',
       message: `${ids.length}件のモノを削除します。`,
       details: describeRelocations(doc, relocations),
-      confirmLabel: '削除',
+      confirmLabel: '削除する',
       danger: true,
       onConfirm: () => {
         this.apply((d, ctx) => deleteItems(d, ids, ctx));
@@ -1251,10 +1364,10 @@ export class AppStore {
     if (!relocations) return;
     const total = relocations.reduce((sum, r) => sum + r.items.length, 0);
     this.confirm({
-      title: '収納設定の削除',
+      title: '収納設定を削除しますか？',
       message: `中のクウカンがなくなり、中のモノ ${total}件は「${formatPlacePath(doc, it.place)}」へ移ります。`,
       details: describeRelocations(doc, relocations),
-      confirmLabel: '収納設定を削除',
+      confirmLabel: '削除する',
       danger: true,
       onConfirm: () => {
         this.apply((d, ctx) => removeStorage(d, item, ctx));
@@ -1269,7 +1382,7 @@ export class AppStore {
     const relocations = this.tryPlan(() => planDeleteKuukan(doc, kuukan));
     if (!relocations) return;
     this.confirm({
-      title: 'クウカンの削除',
+      title: 'クウカンを削除しますか？',
       message: `クウカン「${displayName(doc, kuukan)}」を削除します。中のモノは未設定へ移ります。`,
       details: describeRelocations(doc, relocations),
       confirmLabel: '削除する',
@@ -1287,7 +1400,7 @@ export class AppStore {
     if (!doc || !t) return;
     const count = getIndexes(doc).itemsByTag.get(tag)?.length ?? 0;
     this.confirm({
-      title: 'タグの削除',
+      title: 'タグを削除しますか？',
       message: `タグ「${t.name}」を削除します。付いている ${count}件のモノから外れます。`,
       details: [],
       confirmLabel: '削除する',
@@ -1316,13 +1429,13 @@ export class AppStore {
     if (!plan) return;
     const isKuukan = doc.membership.kuukans.some((k) => k.id === node);
     this.confirm({
-      title: from === 'area' ? '仕切りの削除' : '仕切りの線の削除',
+      title: '仕切りを削除しますか？',
       message: message ?? (
         from === 'area'
           ? isKuukan
             ? 'クウカン全体を分けている仕切りを削除します。'
             : 'このエリアを分けている仕切りを削除します。'
-          : '選択した仕切りの線を削除します。'),
+          : '選択した仕切りを削除します。'),
       details: describeRelocations(doc, plan.relocations),
       confirmLabel: '削除する',
       danger: true,
@@ -1393,7 +1506,7 @@ export class AppStore {
   private confirmDiscardDraft(then: () => void): void {
     this.confirm({
       title: '下書きを捨てますか？',
-      message: '確定していない下書きは、文書に入りません。',
+      message: '確定していない下書きの内容は失われます。',
       details: [],
       confirmLabel: '捨てる',
       danger: true,
@@ -1403,6 +1516,314 @@ export class AppStore {
         then();
       },
     });
+  }
+
+  // ---- チュートリアル ----
+
+  openTutorialModal(): void {
+    this.updateState({ tutorialModalOpen: true, help: null });
+  }
+
+  dismissSampleBanner(): void {
+    this.updateState({ sampleBannerDismissed: true });
+  }
+
+  closeTutorialModal(): void {
+    if (!this._state.tutorialModalOpen) return;
+    this.updateState({ tutorialModalOpen: false });
+  }
+
+  async startTutorial(course: TutorialCourseId): Promise<void> {
+    // 通常文書を開いている最中なら、保留中の自動保存をフラッシュしたうえでセッションを丸ごと退避する
+    if (this._state.doc && !this._state.tutorial && !this.savedTutorialSession) {
+      await this.flush();
+      this.savedTutorialSession = {
+        session: this.session,
+        backend: this.currentBackend,
+        history: this.history,
+        draftHistory: this.draftHistory,
+        editorReturnScreen: this.editorReturnScreen,
+        doc: this._state.doc,
+        fileName: this._state.fileName,
+        saveStatus: this._state.saveStatus,
+        dirty: this._state.dirty,
+        hasBackend: this._state.hasBackend,
+        canOverwrite: this._state.canOverwrite,
+        canUndo: this._state.canUndo,
+        canRedo: this._state.canRedo,
+        screen: this._state.screen,
+        view: this._state.view ? { ...this._state.view } : null,
+        editor: this._state.editor,
+        detail: this._state.detail,
+        query: { ...this._state.query },
+        grouping: this._state.grouping,
+        selection: new Set(this._state.selection),
+        highlights: new Set(this._state.highlights),
+        isSample: this._state.isSample,
+        sampleBannerDismissed: this._state.sampleBannerDismissed,
+      };
+      this.unsubscribeSession?.();
+      this.unsubscribeSession = null;
+      this.session = null;
+      this.currentBackend = null;
+      this.history = new History();
+      this.draftHistory = new History();
+    } else if (this._state.tutorial) {
+      // 既にチュートリアル中（別コースへ切り替え等）は現在の見本セッションだけ破棄し、退避セッションは保持
+      this.unsubscribeSession?.();
+      this.unsubscribeSession = null;
+      this.session?.dispose();
+      this.session = null;
+      this.currentBackend = null;
+      this.history = new History();
+      this.draftHistory = new History();
+    }
+
+    const doc = sampleDocument(new Date());
+    const text = serializeDocument(doc);
+    const backend = new MemoryBackend('チュートリアル.json', text, false);
+    const stat: FileStat = { lastModified: Date.now() };
+    this.currentBackend = backend;
+    this.session = new DocumentSession({
+      backend,
+      doc,
+      baseline: stat,
+      autosave: false,
+      timers: this.deps.timers,
+    });
+    this.subscribeToSession();
+    this.pendingRepair = null;
+
+    const baseline = buildTutorialBaseline(doc);
+    const tutorial: TutorialState = {
+      course,
+      stepIndex: 0,
+      completed: false,
+      collapsed: false,
+      manualHold: false,
+      baseline,
+      uiHint: { placingTarget: false, editorTool: 'select' },
+      hadPreviousSession: this.savedTutorialSession !== null,
+    };
+
+    const startInRoomA = course === 'advanced' && baseline.roomAId !== null;
+    this.editorReturnScreen = startInRoomA ? 'view' : 'kuukans';
+    this.updateState({
+      screen: startInRoomA ? 'view' : 'kuukans',
+      view: startInRoomA
+        ? { kuukan: baseline.roomAId!, area: null, quick: '', focus: null, placing: false }
+        : null,
+      editor: null,
+      doc,
+      fileName: 'チュートリアル.json',
+      saveStatus: this.session.status,
+      dirty: false,
+      hasBackend: true,
+      canOverwrite: false,
+      canUndo: false,
+      canRedo: false,
+      highlights: new Set(),
+      dialog: null,
+      toast: null,
+      query: {},
+      grouping: 'none',
+      detail: null,
+      selection: new Set(),
+      help: null,
+      tutorialModalOpen: false,
+      tutorial,
+      isSample: false,
+    });
+  }
+
+  setTutorialUiHint(partial: Partial<TutorialUiHint>): void {
+    const tut = this._state.tutorial;
+    if (!tut) return;
+    const nextPlacing = partial.placingTarget ?? tut.uiHint.placingTarget;
+    const nextTool = partial.editorTool ?? tut.uiHint.editorTool;
+    if (nextPlacing === tut.uiHint.placingTarget && nextTool === tut.uiHint.editorTool) return;
+    this.updateState({
+      tutorial: {
+        ...tut,
+        uiHint: { placingTarget: nextPlacing, editorTool: nextTool },
+      },
+    });
+  }
+
+  tutorialNextStep(): void {
+    const tut = this._state.tutorial;
+    if (!tut || tut.completed) return;
+    const course = getTutorialCourse(tut.course);
+    const nextIndex = tut.stepIndex + 1;
+    if (nextIndex >= course.steps.length) {
+      this.updateState({
+        tutorial: { ...tut, completed: true, collapsed: false, manualHold: false },
+      });
+    } else {
+      this.updateState({
+        tutorial: {
+          ...tut,
+          stepIndex: nextIndex,
+          manualHold: false,
+          uiHint: {
+            placingTarget: false,
+            editorTool: this._state.screen === 'editor' ? tut.uiHint.editorTool : 'select',
+          },
+        },
+      });
+    }
+  }
+
+  tutorialPrevStep(): void {
+    const tut = this._state.tutorial;
+    if (!tut) return;
+    if (tut.completed) {
+      const course = getTutorialCourse(tut.course);
+      this.updateState({
+        tutorial: {
+          ...tut,
+          completed: false,
+          stepIndex: Math.max(0, course.steps.length - 1),
+          manualHold: true,
+        },
+      });
+      return;
+    }
+    if (tut.stepIndex <= 0) return;
+    this.updateState({
+      tutorial: {
+        ...tut,
+        stepIndex: tut.stepIndex - 1,
+        manualHold: true,
+        uiHint: {
+          placingTarget: false,
+          editorTool: this._state.screen === 'editor' ? tut.uiHint.editorTool : 'select',
+        },
+      },
+    });
+  }
+
+  tutorialToggleCollapsed(): void {
+    const tut = this._state.tutorial;
+    if (!tut) return;
+    this.updateState({
+      tutorial: { ...tut, collapsed: !tut.collapsed },
+    });
+  }
+
+  tutorialRecoverStep(): void {
+    const tut = this._state.tutorial;
+    if (!tut || tut.completed) return;
+    const step = getCurrentTutorialStep(tut);
+    if (!step) return;
+    step.recover(
+      {
+        openKuukans: () => {
+          this.updateState({
+            screen: 'kuukans',
+            view: null,
+            editor: null,
+            detail: null,
+          });
+        },
+        openView: (kuukanId) => {
+          this.updateState({
+            screen: 'view',
+            editor: null,
+            detail: null,
+            view: { kuukan: kuukanId, area: null, quick: '', focus: null, placing: false },
+          });
+        },
+        openViewPlacing: (kuukanId) => {
+          this.updateState({
+            screen: 'view',
+            editor: null,
+            detail: null,
+            view: { kuukan: kuukanId, area: null, quick: '', focus: null, placing: true },
+          });
+        },
+        openKuukanEditor: (kuukanId) => {
+          this.openKuukanEditor(kuukanId);
+        },
+        openSearch: () => {
+          this.updateState({
+            screen: 'search',
+            editor: null,
+            detail: null,
+          });
+        },
+      },
+      tut.baseline,
+    );
+  }
+
+  exitTutorial(mode: 'restore' | 'keep-sample' = 'restore'): void {
+    if (!this._state.tutorial) return;
+
+    if (mode === 'keep-sample') {
+      this.discardSavedTutorialSession();
+      this.updateState({
+        fileName: '見本.json',
+        tutorial: null,
+        tutorialModalOpen: false,
+        isSample: true,
+        sampleBannerDismissed: true,
+      });
+      return;
+    }
+
+    const saved = this.savedTutorialSession;
+    this.savedTutorialSession = null;
+
+    this.unsubscribeSession?.();
+    this.unsubscribeSession = null;
+    this.session?.dispose();
+    this.session = null;
+    this.currentBackend = null;
+
+    if (saved) {
+      this.session = saved.session;
+      this.currentBackend = saved.backend;
+      this.history = saved.history;
+      this.draftHistory = saved.draftHistory;
+      this.editorReturnScreen = saved.editorReturnScreen;
+      this.subscribeToSession();
+      this.updateState({
+        screen: saved.screen,
+        doc: saved.doc,
+        fileName: saved.fileName,
+        saveStatus: saved.session ? saved.session.status : saved.saveStatus,
+        dirty: saved.session ? saved.session.dirty : saved.dirty,
+        hasBackend: saved.hasBackend,
+        canOverwrite: saved.canOverwrite,
+        canUndo: saved.canUndo,
+        canRedo: saved.canRedo,
+        view: saved.view,
+        editor: saved.editor,
+        detail: saved.detail,
+        query: saved.query,
+        grouping: saved.grouping,
+        selection: saved.selection,
+        highlights: saved.highlights,
+        dialog: null,
+        toast: null,
+        help: null,
+        tutorial: null,
+        tutorialModalOpen: false,
+        isSample: saved.isSample,
+        sampleBannerDismissed: saved.sampleBannerDismissed,
+      });
+      return;
+    }
+
+    this.updateState({ tutorial: null, tutorialModalOpen: false });
+    this.doCloseDocument();
+  }
+
+  private discardSavedTutorialSession(): void {
+    if (!this.savedTutorialSession) return;
+    this.savedTutorialSession.session?.dispose();
+    this.savedTutorialSession = null;
   }
 
   private opContext(): OpContext {

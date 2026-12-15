@@ -294,6 +294,7 @@
             <button
               type="button"
               class="kuukan-name kuukan-name-btn"
+              data-tutorial="kuukan-link-{kuukan.id}"
               title={node.isStorage ? node.ownerItemName : (kuukan.name || NAMELESS_NAME)}
               onclick={(e) => {
                 e.stopPropagation();
@@ -407,15 +408,50 @@
             class="primary small"
             onclick={() => (showCreateForm = !showCreateForm)}
           >
-            {showCreateForm ? '閉じる' : '+ クウカンを追加'}
+            {showCreateForm ? '閉じる' : '＋クウカンを追加'}
           </button>
         </div>
       {/if}
     </div>
     <p class="description">
-      モノを置く場所（部屋・物置・棚の中など）を<strong>クウカン</strong>と呼びます。クウカンを開くと、中のモノを見たり追加したりできます。
+      部屋や物置、棚の中など、モノを置く場所を<strong>クウカン</strong>と呼びます。クウカンを開くと、中のモノを見たり追加したりできます。
     </p>
   </div>
+
+  {#if $app.isSample && !$app.sampleBannerDismissed && !$app.tutorial}
+    <section class="sample-guide-banner" aria-label="チュートリアルのご案内" data-sample-guide-banner="true">
+      <div class="sample-guide-copy">
+        <span class="sample-guide-pill">お試し中</span>
+        <span class="sample-guide-text">見本データを開いています。チュートリアルで操作を試すこともできます。</span>
+      </div>
+      <div class="sample-guide-actions">
+        <button
+          type="button"
+          class="small sample-guide-primary"
+          data-tutorial-course="basic"
+          onclick={() => void app.startTutorial('basic')}
+        >
+          基本編を始める
+        </button>
+        <button
+          type="button"
+          class="small sample-guide-secondary"
+          data-tutorial-course="advanced"
+          onclick={() => void app.startTutorial('advanced')}
+        >
+          配置図の編集編
+        </button>
+        <button
+          type="button"
+          class="ghost small sample-guide-dismiss"
+          onclick={() => app.dismissSampleBanner()}
+          aria-label="チュートリアル案内を閉じる"
+        >
+          閉じる
+        </button>
+      </div>
+    </section>
+  {/if}
 
   {#if attention.total > 0}
     <div class="attention-bar" role="status">
@@ -461,17 +497,17 @@
     <section class="onboarding" aria-labelledby="onboarding-title">
       <h3 id="onboarding-title">はじめに：モノを置く場所を作りましょう</h3>
       <p class="onboarding-lead">
-        まず、家の中の場所（リビング、寝室、物置など）をクウカンとして1つ作ります。作ったクウカンを開いて、モノを追加していきます。
+        まず、リビング・寝室・物置など、家の中の場所をクウカンとして1つ作ります。作ったクウカンを開いて、モノを追加していきます。
       </p>
       <div class="start-options">
         <button type="button" class="start-option" onclick={() => (showTemplateDialog = true)}>
-          <strong>形を選んで作る</strong>
-          <span>6畳間・L字のリビング・棚などのかたちから選びます。図の上でエリアに分けて使えます。</span>
-          <span class="option-action">形を選ぶ →</span>
+          <strong>テンプレートから作る</strong>
+          <span>6畳間・L字のリビング・棚などのかたちから選びます。配置図の上でエリアに分けて使えます。</span>
+          <span class="option-action">かたちを選ぶ →</span>
         </button>
         <div class="start-option">
           <strong>名前だけで作る</strong>
-          <span>図なしで、すぐ使えます。図は後から描けます。</span>
+          <span>配置図なしですぐ始められます。かたちは後から作れます。</span>
           <div class="start-name-row">
             <input
               type="text"
@@ -493,7 +529,7 @@
         use:autofocus
         type="text"
         bind:value={newKuukanName}
-        placeholder="名前（例：リビング）"
+        placeholder="例：リビング"
         aria-label="新しいクウカンの名前"
         onkeydown={(e) => {
           if (e.key === 'Enter') handleCreateKuukan();
@@ -501,7 +537,7 @@
         }}
       />
       <button type="button" class="primary" onclick={handleCreateKuukan} disabled={!newKuukanName.trim()}>作る</button>
-      <button type="button" onclick={() => (showTemplateDialog = true)}>形を選んで作る</button>
+      <button type="button" onclick={() => (showTemplateDialog = true)}>テンプレートから作る</button>
     </div>
   {/if}
 
@@ -682,6 +718,79 @@
   .description {
     margin: 0;
     line-height: var(--line-height);
+    color: var(--text-muted);
+  }
+
+  .sample-guide-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+  }
+
+  .sample-guide-copy {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+
+  .sample-guide-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .sample-guide-text {
+    font-size: var(--font-size-small);
+    color: var(--text);
+    line-height: 1.5;
+  }
+
+  .sample-guide-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .sample-guide-primary {
+    min-height: 40px;
+    padding: 0 var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .sample-guide-primary:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+  }
+
+  .sample-guide-secondary {
+    min-height: 40px;
+    padding: 0 var(--space-3);
+  }
+
+  .sample-guide-dismiss {
+    min-height: 40px;
+    padding: 0 var(--space-2);
     color: var(--text-muted);
   }
 
