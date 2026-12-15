@@ -11,6 +11,15 @@ import { sampleDocument } from '../../src/core/sample';
 import { validateDocument } from '../../src/core/validate';
 import { createBaseDoc, createTestContext } from '../helpers/ctx';
 
+function relativeDateString(daysFromToday: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromToday);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function createTempDocFile() {
   const ctx = createTestContext({ now: '2026-12-08T10:00:00.000Z', startCount: 1 });
   let doc = createBaseDoc();
@@ -27,7 +36,7 @@ function createTempDocFile() {
     {
       name: '保存水',
       place: pantryId,
-      lots: [{ expiresAt: '2026-12-10', qty: 3 }],
+      lots: [{ expiresAt: relativeDateString(5), qty: 3 }],
       stock: { managed: true, targetQty: 6, unit: '本' },
     },
     ctx,

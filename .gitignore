@@ -7,3 +7,4 @@ test-results/
 playwright-report/
 _plan/
 _walkthrough/
+.agents/
